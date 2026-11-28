@@ -1,0 +1,108 @@
+@import '@fontsource/inter/400.css';
+@import '@fontsource/inter/500.css';
+@import '@fontsource/inter/600.css';
+@import '@fontsource/inter/700.css';
+@import '@fontsource/space-grotesk/500.css';
+@import '@fontsource/space-grotesk/700.css';
+@import '@fontsource/jetbrains-mono/400.css';
+/* Designer fonts (same files the server renders with, so proofs match) */
+@import '@fontsource/oswald/400.css';
+@import '@fontsource/oswald/700.css';
+@import '@fontsource/roboto-slab/400.css';
+@import '@fontsource/roboto-slab/700.css';
+@import '@fontsource/bebas-neue/400.css';
+@import '@fontsource/playfair-display/400.css';
+@import '@fontsource/playfair-display/700.css';
+@import '@fontsource/space-grotesk/400.css';
+@import '@fontsource/jetbrains-mono/700.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    /* boutique-industrial tokens (HSL for shadcn/ui) */
+    --background: 40 38% 94%; /* warm off-white #F6F2EA */
+    --foreground: 220 31% 11%; /* charcoal navy #141A26 */
+    --card: 40 50% 98%;
+    --card-foreground: 220 31% 11%;
+    --popover: 40 50% 98%;
+    --popover-foreground: 220 31% 11%;
+    --primary: 22 63% 48%; /* copper #C8642D - every call to action */
+    --primary-foreground: 40 50% 98%;
+    --secondary: 155 43% 21%; /* forest #1F4D3A */
+    --secondary-foreground: 40 50% 98%;
+    --muted: 38 30% 89%;
+    --muted-foreground: 222 10% 40%;
+    --accent: 38 30% 89%;
+    --accent-foreground: 220 31% 11%;
+    --destructive: 0 65% 46%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 37 24% 84%;
+    --input: 37 24% 80%;
+    --ring: 22 63% 48%;
+    --radius: 0.75rem;
+  }
+
+  * {
+    @apply border-border;
+  }
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+    font-feature-settings: 'cv11', 'ss01';
+  }
+  h1,
+  h2,
+  h3,
+  h4 {
+    @apply font-display tracking-tight;
+  }
+  ::selection {
+    background: #c8642d33;
+  }
+}
+
+@layer components {
+  /* Technical "spec label" used for eyebrow text and data labels */
+  .eyebrow {
+    @apply font-mono text-[11px] uppercase tracking-[0.18em] text-ink-400;
+  }
+  .grid-paper {
+    background-image: linear-gradient(to right, rgba(20, 26, 38, 0.05) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(20, 26, 38, 0.05) 1px, transparent 1px);
+    background-size: 24px 24px;
+  }
+  .grid-paper-dark {
+    background-image: linear-gradient(to right, rgba(246, 242, 234, 0.06) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(246, 242, 234, 0.06) 1px, transparent 1px);
+    background-size: 24px 24px;
+  }
+  .crop-corners {
+    position: relative;
+  }
+  .crop-corners::before,
+  .crop-corners::after {
+    content: '';
+    position: absolute;
+    width: 14px;
+    height: 14px;
+    border-color: #c8642d;
+    pointer-events: none;
+  }
+  .crop-corners::before {
+    top: -6px;
+    left: -6px;
+    border-top: 1.5px solid;
+    border-left: 1.5px solid;
+  }
+  .crop-corners::after {
+    bottom: -6px;
+    right: -6px;
+    border-bottom: 1.5px solid;
+    border-right: 1.5px solid;
+  }
+}

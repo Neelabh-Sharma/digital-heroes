@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+server/.storage/
+server/.mongo/
+coverage/
+playwright-report/
+test-results/
+*.log
+.DS_Store
+.vercel
