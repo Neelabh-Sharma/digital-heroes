@@ -1,10 +1,11 @@
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { ArrowRight, LayoutDashboard, LogOut, ShieldCheck, ShoppingBag, X } from 'lucide-react';
 import { Logo } from '@/components/common/PageHeader';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/store/auth';
 import { useCart } from '@/store/cart';
+import { cn } from '@/lib/utils';
 import { useLogout } from './AccountMenu';
 import { useNavDivisions } from './useNavDivisions';
 
@@ -15,6 +16,8 @@ export function MobileNav({ open, onOpenChange }: { open: boolean; onOpenChange:
   const count = useCart((s) => s.lines.length);
   const logout = useLogout();
   const close = () => onOpenChange(false);
+  const { pathname, hash } = useLocation();
+  const isCurrent = (to: string) => (to.includes('#') ? pathname + hash === to : pathname === to);
 
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
@@ -23,7 +26,7 @@ export function MobileNav({ open, onOpenChange }: { open: boolean; onOpenChange:
         <DialogPrimitive.Content className="fixed inset-y-0 right-0 z-50 flex w-[88%] max-w-sm flex-col bg-paper-50 shadow-lift outline-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right duration-200">
           <div className="flex h-16 items-center justify-between border-b border-ink/10 px-4">
             <Logo />
-            <DialogPrimitive.Close className="flex h-9 w-9 items-center justify-center rounded-full border border-ink/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label="Close menu">
+            <DialogPrimitive.Close className="flex h-10 w-10 items-center justify-center rounded-full border border-ink/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label="Close menu">
               <X className="h-4 w-4" />
             </DialogPrimitive.Close>
           </div>
@@ -34,7 +37,15 @@ export function MobileNav({ open, onOpenChange }: { open: boolean; onOpenChange:
             <ul className="grid grid-cols-2 gap-2.5">
               {divisions.map((d) => (
                 <li key={d.slug}>
-                  <Link to={`/products/${d.slug}`} onClick={close} className="block overflow-hidden rounded-lg border border-ink/10 bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  <Link
+                    to={`/products/${d.slug}`}
+                    onClick={close}
+                    aria-current={pathname === `/products/${d.slug}` ? 'page' : undefined}
+                    className={cn(
+                      'block overflow-hidden rounded-lg border bg-card transition active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      pathname === `/products/${d.slug}` ? 'border-copper ring-1 ring-copper' : 'border-ink/10',
+                    )}
+                  >
                     <img src={d.image} alt="" className="aspect-[4/3] w-full object-cover" />
                     <span className="block px-2.5 py-2">
                       <span className="block font-mono text-[9.5px] uppercase tracking-[0.14em] text-copper-700">{d.code}</span>
@@ -46,22 +57,39 @@ export function MobileNav({ open, onOpenChange }: { open: boolean; onOpenChange:
             </ul>
             <ul className="mt-6 divide-y divide-ink/10 border-y border-ink/10">
               {[
+                { to: '/', label: 'Home' },
                 { to: '/products', label: 'Full catalogue' },
                 { to: '/gallery', label: 'Gallery' },
                 { to: '/#how-it-works', label: 'How it works' },
               ].map((l) => (
                 <li key={l.to}>
-                  <Link to={l.to} onClick={close} className="flex items-center justify-between py-3.5 font-display font-semibold text-ink">
-                    {l.label} <ArrowRight className="h-4 w-4 text-ink-400" />
+                  <Link
+                    to={l.to}
+                    onClick={close}
+                    aria-current={isCurrent(l.to) ? 'page' : undefined}
+                    className={cn('flex items-center justify-between py-3.5 font-display font-semibold', isCurrent(l.to) ? 'text-copper-700' : 'text-ink')}
+                  >
+                    <span className="flex items-center gap-2">
+                      {isCurrent(l.to) && <span className="h-1.5 w-1.5 rounded-full bg-copper" aria-hidden />}
+                      {l.label}
+                    </span>
+                    <ArrowRight className="h-4 w-4 text-ink-400" />
                   </Link>
                 </li>
               ))}
               <li>
-                <Link to="/cart" onClick={close} className="flex items-center justify-between py-3.5 font-display font-semibold text-ink">
+                <Link
+                  to="/cart"
+                  onClick={close}
+                  aria-current={pathname === '/cart' ? 'page' : undefined}
+                  className={cn('flex items-center justify-between py-3.5 font-display font-semibold', pathname === '/cart' ? 'text-copper-700' : 'text-ink')}
+                >
                   <span className="flex items-center gap-2">
                     <ShoppingBag className="h-4 w-4" /> Cart
                   </span>
-                  <span className="font-mono text-xs text-ink-400">{count} item{count === 1 ? '' : 's'}</span>
+                  <span className={cn('rounded-full px-2 py-0.5 font-mono text-xs', count ? 'bg-copper text-paper' : 'text-ink-400')}>
+                    {count} item{count === 1 ? '' : 's'}
+                  </span>
                 </Link>
               </li>
             </ul>

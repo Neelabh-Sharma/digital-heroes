@@ -52,12 +52,12 @@ function ArrangeSection({ el, ctx }: { el: DesignElement; ctx: PrintContext }) {
       }
     >
       <div className="grid grid-cols-2 gap-1.5">
-        <NumberField label="X" unit="mm" value={el.x} onChange={(v) => set({ x: v })} disabled={dis} />
-        <NumberField label="Y" unit="mm" value={el.y} onChange={(v) => set({ y: v })} disabled={dis} />
-        <NumberField label="W" unit="mm" value={el.width} min={1} onChange={(v) => set(el.type === 'image' && el.imageFit !== 'stretch' ? { width: v, height: (el.height * v) / el.width } : { width: v })} disabled={dis} />
-        <NumberField label="H" unit="mm" value={el.height} min={1} onChange={(v) => set(el.type === 'image' && el.imageFit !== 'stretch' ? { height: v, width: (el.width * v) / el.height } : { height: v })} disabled={dis} />
-        <NumberField label="Rot" unit="°" value={el.rotation} step={1} min={-360} max={360} onChange={(v) => set({ rotation: v })} disabled={dis} />
-        <NumberField label="Opac" unit="%" value={Math.round((el.opacity ?? 1) * 100)} step={5} min={0} max={100} precision={0} onChange={(v) => set({ opacity: v / 100 })} disabled={dis} />
+        <NumberField label="X" ariaLabel="X position from trim left (mm)" unit="mm" value={el.x} onChange={(v) => set({ x: v })} disabled={dis} />
+        <NumberField label="Y" ariaLabel="Y position from trim top (mm)" unit="mm" value={el.y} onChange={(v) => set({ y: v })} disabled={dis} />
+        <NumberField label="W" ariaLabel="Width (mm)" unit="mm" value={el.width} min={1} onChange={(v) => set(el.type === 'image' && el.imageFit !== 'stretch' ? { width: v, height: (el.height * v) / el.width } : { width: v })} disabled={dis} />
+        <NumberField label="H" ariaLabel="Height (mm)" unit="mm" value={el.height} min={1} onChange={(v) => set(el.type === 'image' && el.imageFit !== 'stretch' ? { height: v, width: (el.width * v) / el.height } : { height: v })} disabled={dis} />
+        <NumberField label="Rot" ariaLabel="Rotation (degrees)" unit="°" value={el.rotation} step={1} min={-360} max={360} onChange={(v) => set({ rotation: v })} disabled={dis} />
+        <NumberField label="Opac" ariaLabel="Opacity (%)" unit="%" value={Math.round((el.opacity ?? 1) * 100)} step={5} min={0} max={100} precision={0} onChange={(v) => set({ opacity: v / 100 })} disabled={dis} />
       </div>
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center">

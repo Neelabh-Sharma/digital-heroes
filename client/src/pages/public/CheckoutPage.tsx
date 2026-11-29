@@ -9,7 +9,7 @@ import type { CheckoutSession, Order } from '@/types/api';
 import { errorCode, errorMessage, post } from '@/services/api';
 import { useAuth } from '@/store/auth';
 import { useCart, type CartLine } from '@/store/cart';
-import { LineSummary, useCartQuotes } from '@/components/product/cartLines';
+import { LineSummary, taxRowLabel, useCartQuotes } from '@/components/product/cartLines';
 import { SpecLabel } from '@/components/site/Decor';
 import { useDocumentTitle } from '@/components/site/useDocumentTitle';
 import { Button } from '@/components/ui/button';
@@ -64,7 +64,7 @@ export default function CheckoutPage() {
   const user = useAuth((s) => s.user);
   const lines = useCart((s) => s.lines);
   const clearCart = useCart((s) => s.clear);
-  const { lineState, totals, taxLabel, anyError, anyLoading } = useCartQuotes(lines);
+  const { lineState, totals, taxLabel, taxRate, anyError, anyLoading } = useCartQuotes(lines);
   const [serverError, setServerError] = useState<{ message: string; order?: { id: string; orderNumber: string } } | null>(null);
   const [unconfigured, setUnconfigured] = useState<{ id: string; orderNumber: string } | null>(null);
   const [stage, setStage] = useState<'idle' | 'order' | 'payment' | 'redirect'>('idle');
@@ -179,10 +179,11 @@ export default function CheckoutPage() {
   }
 
   const busy = stage !== 'idle';
+  const payLabel = stage === 'order' ? 'Creating order…' : stage === 'payment' ? 'Opening secure payment…' : stage === 'redirect' ? 'Redirecting to Stripe…' : anyLoading ? 'Re-checking prices…' : `Pay ${formatMoney(totals.total, totals.currency)}`;
   const fieldProps = (name: keyof FormValues) => ({ id: name, 'aria-invalid': !!errors[name], ...register(name) });
 
   return (
-    <div className="container py-10 sm:py-14">
+    <div className="container pb-28 pt-10 sm:py-14">
       <Link to="/cart" className="inline-flex items-center gap-1 text-sm font-medium text-ink-600 hover:text-ink">
         <ArrowLeft className="h-4 w-4" /> Back to cart
       </Link>
@@ -216,10 +217,10 @@ export default function CheckoutPage() {
                 <Input autoComplete="name" {...fieldProps('name')} />
               </Field>
               <Field label="Email" htmlFor="email" error={errors.email?.message}>
-                <Input type="email" autoComplete="email" {...fieldProps('email')} />
+                <Input type="email" inputMode="email" autoComplete="email" autoCapitalize="none" spellCheck={false} {...fieldProps('email')} />
               </Field>
               <Field label="Phone (optional)" htmlFor="phone" error={errors.phone?.message}>
-                <Input type="tel" autoComplete="tel" {...fieldProps('phone')} />
+                <Input type="tel" inputMode="tel" autoComplete="tel" {...fieldProps('phone')} />
               </Field>
               <Field label="Company / club (optional)" htmlFor="company" error={errors.company?.message}>
                 <Input autoComplete="organization" {...fieldProps('company')} />
@@ -247,7 +248,7 @@ export default function CheckoutPage() {
                 <Input autoComplete="postal-code" {...fieldProps('postalCode')} />
               </Field>
               <Field className="sm:col-span-3" label="Country code" htmlFor="country" error={errors.country?.message} hint="2 letters, e.g. IN">
-                <Input autoComplete="country" maxLength={2} className="uppercase" {...fieldProps('country')} />
+                <Input autoComplete="country" autoCapitalize="characters" maxLength={2} className="uppercase" {...fieldProps('country')} />
               </Field>
             </div>
           </fieldset>
@@ -286,7 +287,11 @@ export default function CheckoutPage() {
                 </div>
               )}
               <div className="flex justify-between">
-                <dt className="text-ink-600">{taxLabel}</dt>
+                <dt className="text-ink-600">Net (ex. tax)</dt>
+                <dd className="tabular-nums">{formatMoney(totals.total - totals.tax, totals.currency)}</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-ink-600">{taxRowLabel(taxLabel, taxRate)}</dt>
                 <dd className="tabular-nums">{formatMoney(totals.tax, totals.currency)}</dd>
               </div>
               <div className="flex items-baseline justify-between border-t border-dashed border-ink/15 pt-3">
@@ -296,8 +301,8 @@ export default function CheckoutPage() {
             </dl>
             <div className="space-y-3 px-5 pb-5">
               <Button type="submit" size="lg" className="w-full" loading={busy} disabled={anyError || anyLoading}>
-                <CreditCard />
-                {stage === 'order' ? 'Creating order…' : stage === 'payment' ? 'Opening secure payment…' : stage === 'redirect' ? 'Redirecting to Stripe…' : 'Pay securely'}
+                {!busy && <CreditCard />}
+                {payLabel}
               </Button>
               {anyError && (
                 <p className="text-center text-xs text-amber-800">
@@ -315,6 +320,21 @@ export default function CheckoutPage() {
             </div>
           </div>
         </aside>
+
+        {/* Mobile: the pay action stays in reach while filling the form */}
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-ink/10 bg-paper/95 px-4 pb-[max(env(safe-area-inset-bottom),0.75rem)] pt-3 shadow-[0_-8px_24px_-16px_rgba(20,26,38,.35)] backdrop-blur-md lg:hidden">
+          <div className="mx-auto flex max-w-xl items-center gap-3">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1 font-mono text-[10px] uppercase tracking-[0.14em] text-ink-400">
+                <Lock className="h-3 w-3" aria-hidden /> Total incl. {taxLabel}
+              </div>
+              <div className="font-display text-xl font-bold tabular-nums text-ink">{formatMoney(totals.total, totals.currency)}</div>
+            </div>
+            <Button type="submit" className="h-11 shrink-0 px-5" loading={busy} disabled={anyError || anyLoading}>
+              {busy ? 'Processing…' : 'Pay securely'}
+            </Button>
+          </div>
+        </div>
       </form>
     </div>
   );

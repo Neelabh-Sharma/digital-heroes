@@ -1,7 +1,8 @@
 import { Link } from 'react-router-dom';
-import { motion, useReducedMotion } from 'framer-motion';
+import { motion } from 'framer-motion';
 import { ArrowRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useReveal } from '@/components/site/useReveal';
 import { ProductImage } from './ProductCard';
 
 export interface DivisionTileProps {
@@ -18,13 +19,11 @@ export interface DivisionTileProps {
 
 /** Equal-weight division tile: the home page "product hub" uses six of these as primary navigation. */
 export function DivisionTile({ slug, name, code, tagline, image, spec, productCount, index = 0, className }: DivisionTileProps) {
-  const reduce = useReducedMotion();
+  const { ref, motionProps } = useReveal<HTMLLIElement>({ delay: Math.min(index, 7) * 0.04 });
   return (
     <motion.li
-      initial={reduce ? false : { opacity: 0, y: 16 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, margin: '-40px' }}
-      transition={{ duration: 0.5, delay: index * 0.06, ease: [0.22, 1, 0.36, 1] }}
+      ref={ref}
+      {...motionProps}
       className={cn('group relative', className)}
     >
       <Link

@@ -115,7 +115,7 @@ export function HeroPriceDemo({ className }: { className?: string }) {
               </div>
             </div>
             {error && <p className="text-xs text-destructive">{error.message}</p>}
-            <Button asChild className="w-full">
+            <Button asChild variant="dark" className="w-full">
               <Link to={`/p/${product.slug}?w=${size?.widthMm}&h=${size?.heightMm}&qty=${qty}`}>
                 Configure this job <ArrowRight />
               </Link>

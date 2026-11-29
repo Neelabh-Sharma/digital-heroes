@@ -1,7 +1,7 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { motion } from 'framer-motion';
-import { ArrowDown, Check, ChevronRight, Layers, PenTool, Ruler as RulerIcon, Upload } from 'lucide-react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { AlertCircle, ArrowDown, Check, ChevronRight, Layers, PenTool, Ruler as RulerIcon, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import type { ArtworkFile, ProductDetail } from '@/types/api';
 import { productImage, useProductDetail } from '@/hooks/useCatalog';
@@ -96,6 +96,24 @@ function ProductView({ detail }: { detail: ProductDetail }) {
   const finish = product.finishes.find((m) => m._id === config.finishId);
 
   const scrollToArtwork = () => artworkRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  /** Jump to the first invalid field (or the top of the configurator) and focus it. */
+  const scrollToConfigure = () => {
+    const invalid = document.querySelector<HTMLElement>('#configure [aria-invalid="true"]');
+    if (invalid) {
+      invalid.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      invalid.focus({ preventScroll: true });
+    } else document.getElementById('configure')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  // The sticky mobile bar steps aside once the artwork step (with its own primary button) is on screen.
+  const [artworkInView, setArtworkInView] = useState(false);
+  useEffect(() => {
+    const el = artworkRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const io = new IntersectionObserver(([e]) => setArtworkInView(!!e?.isIntersecting), { rootMargin: '0px 0px -35% 0px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
 
   const addUploads = (files: ArtworkFile[]) => {
     if (!quote) return;
@@ -264,6 +282,7 @@ function ProductView({ detail }: { detail: ProductDetail }) {
                 max={product.quantity.max}
                 step={product.quantity.step}
                 quickPicks={quickPicks}
+                discounts={discountTiers}
                 className="max-w-md"
               />
               {fieldError('quantity') && <p className="mt-2 text-xs text-destructive">{fieldError('quantity')}</p>}
@@ -350,38 +369,94 @@ function ProductView({ detail }: { detail: ProductDetail }) {
         total={quote?.total}
         unit={quote?.unitPriceInclTax}
         currency={quote?.currency}
+        discountPercent={quote?.discount.percent ?? 0}
         quantity={config.quantity}
         updating={isUpdating}
-        blocked={clientIssues.length > 0 || !!error}
+        issue={clientIssues[0] ?? error?.message}
+        ctaLabel={product.supportsDesigner ? 'Design it' : 'Add artwork'}
+        hidden={artworkInView}
         onContinue={scrollToArtwork}
+        onFix={scrollToConfigure}
       />
     </div>
   );
 }
 
-function MobilePriceBar({ total, unit, currency, quantity, updating, blocked, onContinue }: { total?: number; unit?: number; currency?: string; quantity: number; updating: boolean; blocked: boolean; onContinue: () => void }) {
+function MobilePriceBar({
+  total,
+  unit,
+  currency,
+  discountPercent,
+  quantity,
+  updating,
+  issue,
+  ctaLabel,
+  hidden,
+  onContinue,
+  onFix,
+}: {
+  total?: number;
+  unit?: number;
+  currency?: string;
+  discountPercent: number;
+  quantity: number;
+  updating: boolean;
+  issue?: string;
+  ctaLabel: string;
+  hidden: boolean;
+  onContinue: () => void;
+  onFix: () => void;
+}) {
+  const reduce = useReducedMotion();
+  const blocked = !!issue;
   return (
-    <motion.div
-      initial={{ y: 80 }}
-      animate={{ y: 0 }}
-      transition={{ delay: 0.3, type: 'spring', stiffness: 260, damping: 28 }}
-      className="fixed inset-x-0 bottom-0 z-30 border-t border-ink/10 bg-paper/95 px-4 pb-[max(env(safe-area-inset-bottom),0.75rem)] pt-3 backdrop-blur-md lg:hidden"
-    >
-      <div className="mx-auto flex max-w-xl items-center gap-3">
-        <div className="min-w-0 flex-1" aria-live="polite">
-          <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-400">
-            {blocked ? 'Check configuration' : updating ? 'Pricing…' : `${quantity.toLocaleString('en-IN')} pcs · incl. GST`}
+    <AnimatePresence initial={!reduce}>
+      {!hidden && (
+        <motion.div
+          key="bar"
+          initial={reduce ? { opacity: 0 } : { y: 88 }}
+          animate={reduce ? { opacity: 1 } : { y: 0 }}
+          exit={reduce ? { opacity: 0 } : { y: 88 }}
+          transition={{ duration: 0.22, ease: 'easeOut' }}
+          className="fixed inset-x-0 bottom-0 z-30 border-t border-ink/10 bg-paper/95 px-4 pb-[max(env(safe-area-inset-bottom),0.75rem)] pt-3 shadow-[0_-8px_24px_-16px_rgba(20,26,38,.35)] backdrop-blur-md lg:hidden"
+          role="region"
+          aria-label="Price and next step"
+        >
+          <div className="mx-auto flex max-w-xl items-center gap-3">
+            <div className="min-w-0 flex-1" aria-live="polite">
+              {blocked ? (
+                <>
+                  <div className="flex items-center gap-1 font-mono text-[10px] uppercase tracking-[0.14em] text-amber-700">
+                    <AlertCircle className="h-3 w-3" aria-hidden /> Needs attention
+                  </div>
+                  <div className="truncate text-sm font-semibold text-ink">{issue}</div>
+                </>
+              ) : (
+                <>
+                  <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-ink-400">
+                    <span className="truncate">{updating ? 'Pricing…' : `${quantity.toLocaleString('en-IN')} pcs · incl. GST`}</span>
+                    {discountPercent > 0 && !updating && <span className="shrink-0 rounded bg-forest-100 px-1 text-forest">−{discountPercent}%</span>}
+                  </div>
+                  <div className={cn('flex items-baseline gap-2 transition-opacity', updating && 'opacity-70')}>
+                    <span className="font-display text-xl font-bold text-ink">{total != null ? <Money value={total} currency={currency} /> : '—'}</span>
+                    {unit != null && <span className="truncate text-xs text-ink-400">{formatMoney(unit, currency)}/unit</span>}
+                  </div>
+                </>
+              )}
+            </div>
+            {blocked ? (
+              <Button variant="outline" onClick={onFix} className="h-11 shrink-0 px-4">
+                Fix options
+              </Button>
+            ) : (
+              <Button onClick={onContinue} disabled={total == null} className="h-11 shrink-0 px-5">
+                {ctaLabel} <ArrowDown />
+              </Button>
+            )}
           </div>
-          <div className={cn('flex items-baseline gap-2', updating && 'opacity-70')}>
-            <span className="font-display text-xl font-bold text-ink">{total != null && !blocked ? <Money value={total} currency={currency} /> : '—'}</span>
-            {unit != null && !blocked && <span className="truncate text-xs text-ink-400">{formatMoney(unit, currency)}/unit</span>}
-          </div>
-        </div>
-        <Button onClick={onContinue} disabled={blocked} className="h-11 shrink-0 px-5">
-          Artwork <ArrowDown />
-        </Button>
-      </div>
-    </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
 

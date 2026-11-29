@@ -459,6 +459,8 @@ export interface Proof {
   currentVersion: number;
   latestVersion?: ID;
   approvedVersion?: ID;
+  /** signed preview URL of the latest version (list endpoint) */
+  latestPreviewUrl?: string;
   versions?: ProofVersion[];
   approvals?: ProofApproval[];
   comments?: ProofComment[];

@@ -9,6 +9,7 @@ import { useDocumentTitle } from '@/components/site/useDocumentTitle';
 import { EmptyState, ErrorState } from '@/components/common/PageHeader';
 import { errorMessage } from '@/services/api';
 import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
 
 export default function CataloguePage() {
   useDocumentTitle('Catalogue');
@@ -41,13 +42,15 @@ export default function CataloguePage() {
               <span className="sr-only">Search products</span>
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
               <input
+                type="search"
+                enterKeyHint="search"
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
                 placeholder="Search stickers, bibs, plaques…"
-                className="h-11 w-full rounded-lg border border-input bg-card pl-9 pr-9 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="h-11 w-full rounded-lg border border-input bg-card pl-9 pr-10 text-sm outline-none transition-[border-color] hover:border-ink-300 focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-search-cancel-button]:appearance-none"
               />
               {q && (
-                <button type="button" onClick={() => setQ('')} className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-ink-400 hover:text-ink" aria-label="Clear search">
+                <button type="button" onClick={() => setQ('')} className="absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-md text-ink-400 hover:text-ink" aria-label="Clear search">
                   <X className="h-4 w-4" />
                 </button>
               )}
@@ -60,7 +63,7 @@ export default function CataloguePage() {
                   aria-pressed={division === d.slug}
                   onClick={() => setDivision(d.slug)}
                   className={cn(
-                    'shrink-0 rounded-full border px-3.5 py-1.5 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    'inline-flex h-10 shrink-0 items-center rounded-full border px-4 text-sm font-medium transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:h-9 sm:px-3.5',
                     division === d.slug ? 'border-ink bg-ink text-paper' : 'border-ink/15 bg-card text-ink-600 hover:border-ink/40',
                   )}
                 >
@@ -85,17 +88,17 @@ export default function CataloguePage() {
         ) : groups.length === 0 ? (
           <EmptyState
             title="No products match"
-            description="Try a different search or division."
+            description={q.trim() ? `Nothing matches “${q.trim()}”${division !== 'all' ? ' in this division' : ''}. Try a broader word, or browse everything.` : 'Try a different search or division.'}
             action={
-              <button
-                className="font-semibold text-copper-700 underline"
+              <Button
+                variant="outline"
                 onClick={() => {
                   setQ('');
                   setDivision('all');
                 }}
               >
                 Reset filters
-              </button>
+              </Button>
             }
           />
         ) : (

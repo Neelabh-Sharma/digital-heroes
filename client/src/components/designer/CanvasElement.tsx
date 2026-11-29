@@ -3,13 +3,14 @@
  * offset (w/2, h/2) so Konva's rotation matches the contract (rotation about the box centre).
  * Children are drawn in local box coordinates [0, w] x [0, h] (mm - the parent group is scaled).
  */
-import { memo, useMemo, type MutableRefObject } from 'react';
+import { memo, useMemo, useRef, type MutableRefObject } from 'react';
 import { Ellipse, Group, Image as KImage, Line, Rect, Text } from 'react-konva';
 import type Konva from 'konva';
 import useImage from 'use-image';
 import type { ArtworkFile, DesignElement } from '@/types/api';
 import { allowedBoxFor, clampCentre, ptToMm, rotatedHalfExtents, toMm, toStage, type PrintContext, type ViewTransform } from '@/utils/designMath';
 import { displayText, resolveTextFit } from '@/utils/designText';
+import { snapCentre, snappingSuspended, touchingLines, NO_SNAP, type SnapLines, type SnapTargets } from '@/utils/designSnap';
 
 export interface CanvasElementProps {
   el: DesignElement;
@@ -24,7 +25,10 @@ export interface CanvasElementProps {
   onEditText: (id: string) => void;
   onHover: (id: string | null) => void;
   onChange: (id: string, patch: Partial<DesignElement>) => void;
-  onDragMoveCentre: (cx: number, cy: number) => void;
+  /** snap targets for dragging `id` (trim / safe / other elements), read once per drag */
+  getSnapTargets: (id: string) => SnapTargets;
+  /** guide lines the dragged element currently sits on (empty = none) */
+  onSnap: (lines: SnapLines) => void;
   onDragEnd: () => void;
   registerNode: (id: string, node: Konva.Group | null) => void;
 }
@@ -132,16 +136,23 @@ function CanvasElementImpl(p: CanvasElementProps) {
   const cx = el.x + el.width / 2;
   const cy = el.y + el.height / 2;
 
-  /** Keep the rotated bounding box inside the allowed box; snap the centre to the trim centre lines. */
+  const targets = useRef<SnapTargets | null>(null);
+  const lines = useRef<SnapLines>(NO_SNAP);
+
+  /**
+   * Keep the rotated bounding box inside the allowed box and snap its edges / centre to the
+   * trim, centre lines, safe margin and other elements (hold Alt to place freely).
+   */
   const dragBound = (pos: Konva.Vector2d): Konva.Vector2d => {
     const v = viewRef.current;
+    const box = allowedBoxFor(el.type, ctx);
     const { hw, hh } = rotatedHalfExtents(el.width, el.height, el.rotation || 0);
-    const c = clampCentre(toMm(pos, v), hw, hh, allowedBoxFor(el.type, ctx));
-    const tol = SNAP_PX / v.scale;
-    if (Math.abs(c.x - ctx.widthMm / 2) < tol) c.x = ctx.widthMm / 2;
-    if (Math.abs(c.y - ctx.heightMm / 2) < tol) c.y = ctx.heightMm / 2;
-    const snapped = clampCentre(c, hw, hh, allowedBoxFor(el.type, ctx));
-    return toStage(snapped, v);
+    let c = clampCentre(toMm(pos, v), hw, hh, box);
+    if (targets.current && !snappingSuspended()) {
+      c = clampCentre(snapCentre(c, hw, hh, targets.current, SNAP_PX / v.scale), hw, hh, box);
+      lines.current = touchingLines(c, hw, hh, targets.current);
+    } else lines.current = NO_SNAP;
+    return toStage(c, v);
   };
 
   const onTransform = (e: Konva.KonvaEventObject<Event>) => {
@@ -195,12 +206,19 @@ function CanvasElementImpl(p: CanvasElementProps) {
         const c = e.target.getStage()?.container();
         if (c) c.style.cursor = '';
       }}
+      onDragStart={() => {
+        targets.current = p.getSnapTargets(el.id);
+      }}
       onDragMove={(e) => {
         const n = e.target;
-        p.onDragMoveCentre(n.x(), n.y());
+        p.onSnap(lines.current);
         p.onChange(el.id, { x: n.x() - el.width / 2, y: n.y() - el.height / 2 });
       }}
-      onDragEnd={p.onDragEnd}
+      onDragEnd={() => {
+        targets.current = null;
+        lines.current = NO_SNAP;
+        p.onDragEnd();
+      }}
       onTransform={onTransform}
     >
       {/* hit area: the whole box is clickable even where glyphs are thin */}

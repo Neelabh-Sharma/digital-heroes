@@ -1,5 +1,5 @@
 /** Small presentational building blocks shared by the dashboard and admin console. */
-import { useState, type ReactNode, type SelectHTMLAttributes } from 'react';
+import { forwardRef, useState, type ReactNode, type SelectHTMLAttributes } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { ChevronLeft, ChevronRight, ArrowUpRight } from 'lucide-react';
@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Card, Skeleton } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Label, Textarea } from '@/components/ui/input';
-import { cn } from '@/lib/utils';
+import { cn, pageHidden } from '@/lib/utils';
 import type { PageMeta } from '@/types/api';
 
 /** KPI tile with a mono spec label. */
@@ -200,7 +200,7 @@ export function ConfirmDialog({
 /** Subtle entrance animation for page sections. */
 export function FadeIn({ children, delay = 0, className }: { children: ReactNode; delay?: number; className?: string }) {
   return (
-    <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25, delay }} className={className}>
+    <motion.div initial={pageHidden() ? false : { opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25, delay }} className={className}>
       {children}
     </motion.div>
   );
@@ -230,13 +230,14 @@ export function ChipFilter<T extends string>({ value, onChange, options, classNa
 }
 
 /** Native select styled like the kit's inputs - used in dense filter bars where Radix Select is heavy. */
-export function NativeSelect({ className, children, ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
+export const NativeSelect = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSelectElement>>(function NativeSelect({ className, children, ...props }, ref) {
   return (
     <select
+      ref={ref}
       className={cn('h-10 w-full min-w-0 rounded-lg border border-input bg-card px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', className)}
       {...props}
     >
       {children}
     </select>
   );
-}
+});

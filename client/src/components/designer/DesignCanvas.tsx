@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Group, Layer, Rect, Shape, Stage, Transformer } from 'react-konva';
 import type Konva from 'konva';
-import { Eye, EyeOff, Maximize, Minus, Plus } from 'lucide-react';
+import { ChevronUp, Eye, EyeOff, Maximize, Minus, Plus } from 'lucide-react';
 import type { ArtworkFile, DesignElement } from '@/types/api';
 import { useDesigner } from '@/hooks/useDesignerStore';
 import {
@@ -25,13 +25,16 @@ import {
   transformerBoxToMm,
   type ViewTransform,
 } from '@/utils/designMath';
+import { NO_SNAP, sameSnap, snapTargets, type SnapLines } from '@/utils/designSnap';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/misc';
 import { CanvasElement } from './CanvasElement';
-import { CanvasGuides, drawRulers, RULER_PX } from './CanvasGuides';
+import { CanvasGuides, drawRulers, GUIDE_COLOURS, RULER_PX } from './CanvasGuides';
 import { cn } from '@/lib/utils';
 
 const MIN_SCALE = 0.25; // px per mm
 const MAX_SCALE = 80;
 const PAD_PX = 36;
+const MOD = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';
 
 export interface DesignCanvasProps {
   assets: Record<string, ArtworkFile | undefined>;
@@ -57,6 +60,19 @@ function useElementSize<T extends HTMLElement>() {
   return [ref, size] as const;
 }
 
+function Kbd({ children }: { children: string }) {
+  return <kbd className="ml-auto rounded border bg-paper-50 px-1 font-mono text-[9px] text-ink-400">{children}</kbd>;
+}
+
+function LegendItem({ colour, label, dashed, title }: { colour: string; label: string; dashed?: boolean; title: string }) {
+  return (
+    <span className="flex items-center gap-1.5" title={title}>
+      <span className="block h-0 w-4 border-t-2" style={{ borderColor: colour, borderStyle: dashed ? 'dashed' : 'solid' }} />
+      {label}
+    </span>
+  );
+}
+
 export function DesignCanvas({ assets, fontsTick, issuesByElement, onEditText, className }: DesignCanvasProps) {
   const ctx = useDesigner((s) => s.ctx);
   const elements = useDesigner((s) => s.elements);
@@ -70,7 +86,7 @@ export function DesignCanvas({ assets, fontsTick, issuesByElement, onEditText, c
   const [zoom, setZoom] = useState(1); // relative to fit
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [hovered, setHovered] = useState<string | null>(null);
-  const [snap, setSnap] = useState({ x: false, y: false });
+  const [snap, setSnap] = useState<SnapLines>(NO_SNAP);
   const [showGuides, setShowGuides] = useState(true);
   const trRef = useRef<Konva.Transformer>(null);
   const nodes = useRef(new Map<string, Konva.Group>());
@@ -128,16 +144,14 @@ export function DesignCanvas({ assets, fontsTick, issuesByElement, onEditText, c
     else nodes.current.delete(id);
   }, []);
   const onChange = useCallback((id: string, patch: Partial<DesignElement>) => updateElement(id, patch), [updateElement]);
-  const onDragMoveCentre = useCallback(
-    (cx: number, cy: number) => {
-      if (!ctx) return;
-      const sx = Math.abs(cx - ctx.widthMm / 2) < 1e-6;
-      const sy = Math.abs(cy - ctx.heightMm / 2) < 1e-6;
-      setSnap((s) => (s.x === sx && s.y === sy ? s : { x: sx, y: sy }));
-    },
+  const elementsRef = useRef(elements);
+  elementsRef.current = elements;
+  const getSnapTargets = useCallback(
+    (id: string) => snapTargets(ctx!, elementsRef.current.filter((e) => e.id !== id)),
     [ctx],
   );
-  const onDragEnd = useCallback(() => setSnap({ x: false, y: false }), []);
+  const onSnap = useCallback((lines: SnapLines) => setSnap((s) => (sameSnap(s, lines) ? s : lines)), []);
+  const onDragEnd = useCallback(() => setSnap(NO_SNAP), []);
 
   /** Reject transforms that would push the rotated box outside its allowed print area. */
   const boundBox = useCallback(
@@ -222,6 +236,9 @@ export function DesignCanvas({ assets, fontsTick, issuesByElement, onEditText, c
       } else if (e.key === '0') {
         e.preventDefault();
         resetView();
+      } else if (e.key === '1') {
+        e.preventDefault();
+        zoomTo(CSS_PX_PER_MM);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -265,13 +282,14 @@ export function DesignCanvas({ assets, fontsTick, issuesByElement, onEditText, c
                     onEditText={onEditText}
                     onHover={setHovered}
                     onChange={onChange}
-                    onDragMoveCentre={onDragMoveCentre}
+                    getSnapTargets={getSnapTargets}
+                    onSnap={onSnap}
                     onDragEnd={onDragEnd}
                     registerNode={registerNode}
                   />
                 ))}
               </Group>
-              <CanvasGuides ctx={ctx} scale={view.scale} snapX={snap.x} snapY={snap.y} show={showGuides} />
+              <CanvasGuides ctx={ctx} scale={view.scale} snap={snap} show={showGuides} />
             </Group>
             <Transformer
               ref={trRef}
@@ -310,14 +328,30 @@ export function DesignCanvas({ assets, fontsTick, issuesByElement, onEditText, c
         <button type="button" className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted" onClick={() => zoomTo(scale / 1.25)} aria-label="Zoom out">
           <Minus className="h-4 w-4" />
         </button>
-        <button type="button" className="h-8 min-w-[56px] rounded-md px-1 font-mono text-xs tabular-nums hover:bg-muted" onClick={() => zoomTo(CSS_PX_PER_MM)} title="Actual size (100%)">
-          {pct}%
-        </button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button type="button" className="inline-flex h-8 min-w-[64px] items-center justify-center gap-0.5 rounded-md px-1 font-mono text-xs tabular-nums hover:bg-muted" aria-label={`Zoom ${pct}% - choose zoom level`}>
+              {pct}%<ChevronUp className="h-3 w-3 text-ink-400" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent side="top" align="start" className="w-48">
+            <DropdownMenuItem onSelect={resetView}>
+              <Maximize /> Fit to screen <Kbd>{`${MOD} 0`}</Kbd>
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            {[0.5, 1, 2, 4].map((f) => (
+              <DropdownMenuItem key={f} onSelect={() => zoomTo(CSS_PX_PER_MM * f)}>
+                <span className="w-4" />
+                {f * 100}%{f === 1 && <Kbd>{`${MOD} 1`}</Kbd>}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
         <button type="button" className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted" onClick={() => zoomTo(scale * 1.25)} aria-label="Zoom in">
           <Plus className="h-4 w-4" />
         </button>
         <span className="mx-0.5 h-5 w-px bg-border" />
-        <button type="button" className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted" onClick={resetView} aria-label="Fit to screen" title="Fit (Ctrl+0)">
+        <button type="button" className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted" onClick={resetView} aria-label="Fit to screen" title={`Fit to screen (${MOD}+0)`}>
           <Maximize className="h-4 w-4" />
         </button>
         <button
@@ -331,9 +365,18 @@ export function DesignCanvas({ assets, fontsTick, issuesByElement, onEditText, c
         </button>
       </div>
 
+      {/* guide legend */}
+      {showGuides && (
+        <div className="absolute bottom-3 right-3 hidden cursor-help select-none items-center gap-3 rounded-lg border bg-card/95 px-2.5 py-2 font-mono text-[10px] uppercase tracking-wider text-ink-600 shadow-card backdrop-blur sm:flex" aria-label="Guide legend">
+          <LegendItem colour={GUIDE_COLOURS.bleed} dashed label="Bleed" title={`Background runs to here (+${ctx?.bleedMm ?? 0} mm), trimmed off`} />
+          <LegendItem colour={GUIDE_COLOURS.trim} label="Trim" title="Cut line - finished size" />
+          {!!ctx?.safeMm && <LegendItem colour={GUIDE_COLOURS.safe} dashed label="Safe" title={`Keep text inside (${ctx.safeMm} mm from trim)`} />}
+        </div>
+      )}
+
       {/* selection readout */}
       {selected && (
-        <div className="pointer-events-none absolute right-3 top-[30px] hidden rounded-md border bg-card/95 px-2 py-1 font-mono text-[10px] tabular-nums text-ink-600 shadow-sm sm:block">
+        <div className="pointer-events-none absolute left-1/2 top-[30px] hidden -translate-x-1/2 whitespace-nowrap rounded-md border bg-card/95 px-2 py-1 font-mono text-[10px] tabular-nums text-ink-600 shadow-sm md:block">
           X {selected.x.toFixed(1)} · Y {selected.y.toFixed(1)} · {selected.width.toFixed(1)}×{selected.height.toFixed(1)} mm{selected.rotation ? ` · ${selected.rotation.toFixed(0)}°` : ''}
         </div>
       )}

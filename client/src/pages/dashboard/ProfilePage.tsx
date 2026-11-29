@@ -1,10 +1,10 @@
 /** Profile: name, phone, company, default delivery address -> PATCH /auth/me. */
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useMutation } from '@tanstack/react-query';
-import { Save } from 'lucide-react';
+import { CheckCircle2, Save } from 'lucide-react';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/common/PageHeader';
 import { Button } from '@/components/ui/button';
@@ -13,7 +13,7 @@ import { errorMessage, patch } from '@/services/api';
 import { useAuth } from '@/store/auth';
 import type { User } from '@/types/api';
 import { Panel, Spec } from '@/components/dashboard/ui';
-import { formatDate } from '@/lib/utils';
+import { cn, formatDate } from '@/lib/utils';
 
 const schema = z.object({
   name: z.string().trim().min(2, 'At least 2 characters').max(120),
@@ -57,7 +57,8 @@ function toForm(u: User | null): FormValues {
 export default function ProfilePage() {
   const user = useAuth((s) => s.user);
   const setUser = useAuth((s) => s.setUser);
-  const form = useForm<FormValues>({ resolver: zodResolver(schema), defaultValues: toForm(user) });
+  const form = useForm<FormValues>({ resolver: zodResolver(schema), defaultValues: toForm(user), mode: 'onTouched' });
+  const [savedAt, setSavedAt] = useState<Date>();
   const { register, handleSubmit, formState, reset } = form;
   const errors = formState.errors;
 
@@ -83,7 +84,8 @@ export default function ProfilePage() {
     },
     onSuccess: (u) => {
       if (u) setUser({ ...user!, ...u });
-      toast.success('Profile saved');
+      setSavedAt(new Date());
+      toast.success('Profile saved', { description: 'Checkout and new invoices will use these details.' });
     },
     onError: (e) => toast.error(errorMessage(e, 'Could not save profile')),
   });
@@ -91,7 +93,7 @@ export default function ProfilePage() {
   return (
     <div>
       <PageHeader eyebrow="Account" title="Profile" description="These details pre-fill checkout and appear on your invoices." />
-      <form onSubmit={handleSubmit((v) => save.mutate(v))} className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
+      <form onSubmit={handleSubmit((v) => save.mutate(v))} noValidate className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
         <div className="min-w-0 space-y-6">
           <Panel title="Contact">
             <div className="grid gap-4 sm:grid-cols-2">
@@ -102,34 +104,51 @@ export default function ProfilePage() {
                 <Input id="phone" autoComplete="tel" inputMode="tel" {...register('phone')} aria-invalid={!!errors.phone} />
               </Field>
               <Field label="Company" htmlFor="company" error={errors.company?.message} hint="Optional - shown on invoices">
-                <Input id="company" autoComplete="organization" {...register('company')} />
+                <Input id="company" autoComplete="organization" {...register('company')} aria-invalid={!!errors.company} />
               </Field>
             </div>
           </Panel>
           <Panel title="Delivery address">
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Address line 1" htmlFor="line1" error={errors.address?.line1?.message} className="sm:col-span-2">
-                <Input id="line1" autoComplete="address-line1" {...register('address.line1')} />
+                <Input id="line1" autoComplete="address-line1" {...register('address.line1')} aria-invalid={!!errors.address?.line1} />
               </Field>
               <Field label="Address line 2" htmlFor="line2" className="sm:col-span-2">
                 <Input id="line2" autoComplete="address-line2" {...register('address.line2')} />
               </Field>
               <Field label="City" htmlFor="city" error={errors.address?.city?.message}>
-                <Input id="city" autoComplete="address-level2" {...register('address.city')} />
+                <Input id="city" autoComplete="address-level2" {...register('address.city')} aria-invalid={!!errors.address?.city} />
               </Field>
               <Field label="State" htmlFor="state">
                 <Input id="state" autoComplete="address-level1" {...register('address.state')} />
               </Field>
               <Field label="PIN / postal code" htmlFor="postalCode" error={errors.address?.postalCode?.message}>
-                <Input id="postalCode" autoComplete="postal-code" {...register('address.postalCode')} />
+                <Input id="postalCode" autoComplete="postal-code" inputMode="numeric" {...register('address.postalCode')} aria-invalid={!!errors.address?.postalCode} />
               </Field>
               <Field label="Country (ISO code)" htmlFor="country" error={errors.address?.country?.message}>
-                <Input id="country" maxLength={2} className="uppercase" autoComplete="country" {...register('address.country')} />
+                <Input id="country" maxLength={2} className="uppercase" autoComplete="country" {...register('address.country')} aria-invalid={!!errors.address?.country} />
               </Field>
             </div>
           </Panel>
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" onClick={() => reset(toForm(user))} disabled={!formState.isDirty}>
+          {/* Sticky on mobile so the save action is always reachable on a long form. */}
+          <div
+            className={cn(
+              'flex flex-wrap items-center justify-end gap-2 rounded-xl',
+              formState.isDirty && 'sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-20 -mx-1 border bg-card/95 p-2 shadow-lift backdrop-blur lg:static lg:mx-0 lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none',
+            )}
+          >
+            <p className="mr-auto pl-1 text-xs text-muted-foreground" aria-live="polite">
+              {formState.isDirty ? (
+                'You have unsaved changes'
+              ) : savedAt ? (
+                <span className="inline-flex items-center gap-1 text-forest">
+                  <CheckCircle2 className="h-3.5 w-3.5" /> Saved at {savedAt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
+                </span>
+              ) : (
+                'All changes saved'
+              )}
+            </p>
+            <Button type="button" variant="outline" onClick={() => reset(toForm(user))} disabled={!formState.isDirty || save.isPending}>
               Discard
             </Button>
             <Button type="submit" loading={save.isPending} disabled={!formState.isDirty}>

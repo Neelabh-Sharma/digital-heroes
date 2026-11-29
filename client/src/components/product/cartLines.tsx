@@ -7,6 +7,9 @@ import type { PriceQuote, QuoteRequest } from '@/types/api';
 import { useCart, type CartLine } from '@/store/cart';
 import { fetchQuote, quoteErrorInfo, quoteKey } from '@/hooks/useQuote';
 
+/** "GST (18%)" when the rate is known. */
+export const taxRowLabel = (label: string, rate?: number) => (rate != null ? `${label} (${Math.round(rate * 1000) / 10}%)` : label);
+
 export const lineQuoteRequest = (l: CartLine): QuoteRequest => {
   const { productId, widthMm, heightMm, quantity, materialId, finishId, options } = l.item;
   return { productId, widthMm, heightMm, quantity, materialId, finishId, options };
@@ -50,10 +53,14 @@ export function useCartQuotes(lines: CartLine[]) {
     { subtotal: 0, discount: 0, tax: 0, total: 0, currency: 'inr' },
   );
   const taxLabel = lineState.find((s) => s.quote)?.quote?.tax.label ?? 'GST';
+  // a single rate for the whole cart (shown as "GST (18%)"); undefined when lines differ
+  const rates = [...new Set(lineState.flatMap((s) => (s.quote ? [s.quote.tax.rate] : [])))];
+  const taxRate = rates.length === 1 ? rates[0] : undefined;
   return {
     lineState,
     totals,
     taxLabel,
+    taxRate,
     anyLoading: lineState.some((s) => s.loading),
     anyError: lineState.some((s) => s.error),
     allFresh: lineState.every((s) => s.fresh),

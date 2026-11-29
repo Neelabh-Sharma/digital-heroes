@@ -5,6 +5,7 @@ import { ArrowUpRight, ImageOff, Layers, PenTool, Upload } from 'lucide-react';
 import type { Product } from '@/types/api';
 import { productImage } from '@/hooks/useCatalog';
 import { Skeleton } from '@/components/ui/card';
+import { useReveal } from '@/components/site/useReveal';
 import { cn, formatMoney } from '@/lib/utils';
 
 /** Image with a graceful placeholder when an asset is missing. */
@@ -26,14 +27,13 @@ export function ProductImage({ src, alt, className, imgClassName }: { src: strin
 
 export function ProductCard({ product, index = 0, className }: { product: Product; index?: number; className?: string }) {
   const reduce = useReducedMotion();
+  const { ref, motionProps } = useReveal<HTMLElement>({ delay: Math.min(index, 7) * 0.04 });
   const { dimensions: d } = product;
   return (
     <motion.article
-      initial={reduce ? false : { opacity: 0, y: 14 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, margin: '-40px' }}
-      transition={{ duration: 0.45, delay: Math.min(index, 6) * 0.05 }}
-      whileHover={reduce ? undefined : { y: -4 }}
+      ref={ref}
+      {...motionProps}
+      whileHover={reduce ? undefined : { y: -4, transition: { duration: 0.2, ease: 'easeOut' } }}
       className={cn('group relative flex flex-col overflow-hidden rounded-xl border border-ink/10 bg-card shadow-card transition-shadow hover:shadow-lift', className)}
     >
       <ProductImage src={productImage(product)} alt={product.name} className="aspect-[4/3]" imgClassName="transition-transform duration-500 group-hover:scale-[1.03]" />
@@ -71,8 +71,17 @@ export function ProductCard({ product, index = 0, className }: { product: Produc
         <div className="mt-auto pt-4">
         <div className="flex items-end justify-between border-t border-dashed border-ink/15 pt-3.5">
           <div>
-            <div className="font-mono text-[10px] uppercase tracking-wider text-ink-400">From · incl. GST</div>
-            <div className="font-display text-lg font-bold text-ink tabular-nums">{product.fromPrice != null ? formatMoney(product.fromPrice) : 'Configure'}</div>
+            <div className="font-mono text-[10px] uppercase tracking-wider text-ink-400">{product.fromPrice != null ? 'Starting price · incl. GST' : 'Priced live'}</div>
+            <div className="font-display text-lg font-bold text-ink tabular-nums">
+              {product.fromPrice != null ? (
+                <>
+                  <span className="mr-1 text-xs font-medium text-ink-400">from</span>
+                  {formatMoney(product.fromPrice)}
+                </>
+              ) : (
+                'Configure'
+              )}
+            </div>
           </div>
           <span className="flex h-9 w-9 items-center justify-center rounded-full bg-ink text-paper transition-colors group-hover:bg-copper" aria-hidden>
             <ArrowUpRight className="h-4 w-4" />
@@ -94,13 +103,28 @@ function Tag({ children, accent }: { children: ReactNode; accent?: boolean }) {
 
 export function ProductCardSkeleton() {
   return (
-    <div className="overflow-hidden rounded-xl border border-ink/10 bg-card">
+    // Mirrors ProductCard's layout row-for-row so the grid does not jump when products load.
+    <div className="flex flex-col overflow-hidden rounded-xl border border-ink/10 bg-card shadow-card" aria-hidden>
       <Skeleton className="aspect-[4/3] rounded-none" />
-      <div className="space-y-2.5 p-5">
-        <Skeleton className="h-3 w-24" />
-        <Skeleton className="h-5 w-3/4" />
-        <Skeleton className="h-4 w-full" />
-        <Skeleton className="h-8 w-28" />
+      <div className="flex flex-1 flex-col p-4 sm:p-5">
+        <div className="flex items-center justify-between">
+          <Skeleton className="h-3 w-24" />
+          <Skeleton className="h-3 w-12" />
+        </div>
+        <Skeleton className="mt-2.5 h-5 w-3/4" />
+        <Skeleton className="mt-3 h-3.5 w-full" />
+        <Skeleton className="mt-2 h-3.5 w-2/3" />
+        <div className="mt-3.5 flex gap-1.5">
+          <Skeleton className="h-5 w-20" />
+          <Skeleton className="h-5 w-16" />
+        </div>
+        <div className="mt-4 flex items-end justify-between border-t border-dashed border-ink/15 pt-3.5">
+          <div className="space-y-1.5">
+            <Skeleton className="h-2.5 w-20" />
+            <Skeleton className="h-6 w-24" />
+          </div>
+          <Skeleton className="h-9 w-9 rounded-full" />
+        </div>
       </div>
     </div>
   );

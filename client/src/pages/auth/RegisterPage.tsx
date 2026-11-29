@@ -11,6 +11,7 @@ import { useDocumentTitle } from '@/components/site/useDocumentTitle';
 import { Button } from '@/components/ui/button';
 import { Field, Input } from '@/components/ui/input';
 import { PasswordRules, passwordSchema } from '@/components/site/PasswordRules';
+import { PasswordInput } from '@/components/site/PasswordInput';
 
 const schema = z
   .object({
@@ -54,32 +55,32 @@ export default function RegisterPage() {
       <form onSubmit={onSubmit} noValidate className="space-y-4">
         <FormError message={error} />
         <Field label="Full name" htmlFor="name" error={errors.name?.message}>
-          <Input id="name" autoComplete="name" aria-invalid={!!errors.name} {...register('name')} />
+          <Input id="name" autoComplete="name" autoFocus aria-invalid={!!errors.name} {...register('name')} />
         </Field>
         <Field label="Email" htmlFor="email" error={errors.email?.message}>
-          <Input id="email" type="email" autoComplete="email" aria-invalid={!!errors.email} {...register('email')} />
+          <Input id="email" type="email" inputMode="email" autoComplete="email" autoCapitalize="none" spellCheck={false} aria-invalid={!!errors.email} {...register('email')} />
         </Field>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Company / club (optional)" htmlFor="company" error={errors.company?.message}>
             <Input id="company" autoComplete="organization" {...register('company')} />
           </Field>
           <Field label="Phone (optional)" htmlFor="phone" error={errors.phone?.message}>
-            <Input id="phone" type="tel" autoComplete="tel" {...register('phone')} />
+            <Input id="phone" type="tel" inputMode="tel" autoComplete="tel" {...register('phone')} />
           </Field>
         </div>
         <div className="space-y-1.5">
           <Field label="Password" htmlFor="password" error={errors.password?.message}>
-            <Input id="password" type="password" autoComplete="new-password" aria-invalid={!!errors.password} aria-describedby="pw-rules" {...register('password')} />
+            <PasswordInput id="password" autoComplete="new-password" aria-invalid={!!errors.password} aria-describedby={errors.password ? 'password-error pw-rules' : 'pw-rules'} {...register('password')} />
           </Field>
           <div id="pw-rules">
             <PasswordRules value={password ?? ''} />
           </div>
         </div>
         <Field label="Confirm password" htmlFor="confirm" error={errors.confirm?.message}>
-          <Input id="confirm" type="password" autoComplete="new-password" aria-invalid={!!errors.confirm} {...register('confirm')} />
+          <PasswordInput id="confirm" autoComplete="new-password" aria-invalid={!!errors.confirm} {...register('confirm')} />
         </Field>
         <Button type="submit" size="lg" className="w-full" loading={isSubmitting}>
-          Create account
+          {isSubmitting ? 'Creating your account…' : 'Create account'}
         </Button>
         <p className="text-center text-sm text-ink-600">
           Already have an account?{' '}

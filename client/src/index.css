@@ -64,6 +64,34 @@
   ::selection {
     background: #c8642d33;
   }
+  /* Default keyboard focus ring for links/controls that don't define their own
+     (utilities such as focus-visible:outline-none + ring-* still win, they're in a later layer). */
+  :where(a, button, [role='button'], [role='tab'], [role='radio'], summary, input, select, textarea):focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 2px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+    /* spinners are status, not decoration - keep them turning */
+    .animate-spin {
+      animation-duration: 1s !important;
+      animation-iteration-count: infinite !important;
+    }
+  }
+  /* Never print (or save to PDF) a half-revealed page. */
+  @media print {
+    [style*='opacity: 0'] {
+      opacity: 1 !important;
+      transform: none !important;
+    }
+  }
 }
 
 @layer components {

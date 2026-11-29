@@ -23,3 +23,9 @@ export function formatDate(d: string | Date | undefined | null, withTime = false
 }
 
 export const mm = (v: number) => `${Number.isInteger(v) ? v : v.toFixed(1)} mm`;
+
+/**
+ * True when the page is loading in a hidden/background tab. Entrance animations are skipped then:
+ * browsers pause animation frames for hidden pages, which would leave content stuck mid-fade.
+ */
+export const pageHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';

@@ -42,7 +42,7 @@ export function CustomerDrawer({ customer, onClose }: { customer: AdminCustomer 
 
   return (
     <Dialog open={!!customer} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="left-auto right-0 top-0 h-full max-h-screen w-full max-w-md translate-x-0 translate-y-0 content-start rounded-none border-y-0 border-r-0 sm:w-[28rem]">
+      <DialogContent className="left-auto right-0 top-0 h-full max-h-screen w-full max-w-md translate-x-0 translate-y-0 content-start rounded-none border-y-0 border-r-0 duration-200 data-[state=closed]:slide-out-to-right-full data-[state=open]:slide-in-from-right-full data-[state=open]:zoom-in-100 sm:w-[28rem]">
         <DialogHeader>
           <div className="eyebrow">Customer</div>
           <DialogTitle className="pr-6">{c.name}</DialogTitle>

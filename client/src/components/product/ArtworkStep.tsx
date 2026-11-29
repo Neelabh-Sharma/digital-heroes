@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { AlertTriangle, ArrowRight, FileCheck2, FileText, Layers, LayoutTemplate, Lock, PenTool, ShoppingBag, Upload, X } from 'lucide-react';
+import { AlertTriangle, ArrowRight, CheckCircle2, FileCheck2, FileText, Layers, LayoutTemplate, Lock, PenTool, ShoppingBag, Upload, X } from 'lucide-react';
 import type { ArtworkFile, ProductDetail, TemplateSummary } from '@/types/api';
 import { ArtworkUploader } from '@/components/upload/ArtworkUploader';
 import { Button } from '@/components/ui/button';
@@ -29,6 +29,7 @@ export function ArtworkStep({ detail, config, canProceed, blockedReason, onAddUp
   const [path, setPath] = useState<Path>(paths[0] ?? 'design');
   const [templateId, setTemplateId] = useState<string | undefined>(templates[0]?._id);
   const [files, setFiles] = useState<ArtworkFile[]>([]);
+  const [added, setAdded] = useState(false);
   const user = useAuth((s) => s.user);
   const navigate = useNavigate();
   const location = useLocation();
@@ -95,9 +96,9 @@ export function ArtworkStep({ detail, config, canProceed, blockedReason, onAddUp
             </div>
           </fieldset>
           <Button size="lg" className="w-full" disabled={!canProceed} onClick={() => navigate(designerLink(product.slug, config, templateId))}>
-            Open the designer <ArrowRight />
+            {user ? 'Open the designer' : 'Sign in & open the designer'} <ArrowRight />
           </Button>
-          <p className="text-center text-xs text-muted-foreground">
+          <p className={cn('text-center text-xs', !canProceed && blockedReason ? 'font-medium text-amber-800' : 'text-muted-foreground')}>
             {!canProceed && blockedReason ? blockedReason : user ? 'Your size, material and quantity carry over. Add to cart from the designer.' : "You'll be asked to sign in first so your design is saved to your account."}
           </p>
         </div>
@@ -121,7 +122,13 @@ export function ArtworkStep({ detail, config, canProceed, blockedReason, onAddUp
             </div>
           ) : (
             <>
-              <ArtworkUploader purpose="print-ready" onUploaded={(f) => setFiles((cur) => (cur.some((c) => c._id === f._id) ? cur : [...cur, f]))} />
+              <ArtworkUploader
+                purpose="print-ready"
+                onUploaded={(f) => {
+                  setAdded(false);
+                  setFiles((cur) => (cur.some((c) => c._id === f._id) ? cur : [...cur, f]));
+                }}
+              />
               <ul className="text-xs text-ink-600 space-y-1" aria-label="Artwork requirements">
                 <li className="flex gap-2">
                   <FileCheck2 className="h-3.5 w-3.5 text-forest" /> Supply {config.widthMm}×{config.heightMm} mm plus {product.print.bleedMm} mm bleed, {product.print.dpi} dpi for raster images.
@@ -164,13 +171,25 @@ export function ArtworkStep({ detail, config, canProceed, blockedReason, onAddUp
                 onClick={() => {
                   onAddUploads(files);
                   setFiles([]);
+                  setAdded(true);
                 }}
               >
                 <ShoppingBag /> Add to cart
               </Button>
-              <p className="text-center text-xs text-muted-foreground">
-                {!canProceed && blockedReason ? blockedReason : files.length === 0 ? 'Upload at least one file to continue.' : 'We check every file and send a proof before anything is printed.'}
-              </p>
+              {added && files.length === 0 ? (
+                <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-forest/25 bg-forest-100/60 px-3 py-2.5 text-sm text-forest animate-in fade-in-0 slide-in-from-bottom-1 duration-200">
+                  <span className="flex items-center gap-2 font-medium">
+                    <CheckCircle2 className="h-4 w-4" aria-hidden /> Added to your cart
+                  </span>
+                  <Link to="/cart" className="font-semibold underline-offset-4 hover:underline">
+                    Review cart &amp; check out →
+                  </Link>
+                </div>
+              ) : (
+                <p className={cn('text-center text-xs', !canProceed && blockedReason ? 'font-medium text-amber-800' : 'text-muted-foreground')}>
+                  {!canProceed && blockedReason ? blockedReason : files.length === 0 ? 'Upload at least one file to continue.' : 'We check every file and send a proof before anything is printed.'}
+                </p>
+              )}
             </>
           )}
         </div>

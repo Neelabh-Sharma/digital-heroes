@@ -1,5 +1,5 @@
 /** Proof decision dialogs: customer approve / request changes, admin issue new version. */
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Label, Textarea } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/misc';
 import { errorCode, errorMessage, post } from '@/services/api';
+import { cn } from '@/lib/utils';
 import type { ProofVersion } from '@/types/api';
 import { qk } from '@/components/dashboard/lib';
 import { ChecksumBadge } from './ProofParts';
@@ -22,19 +23,45 @@ function useProofInvalidation(proofId: string) {
   };
 }
 
+const APPROVAL_CHECKS = [
+  { id: 'text', label: 'Spelling, names, numbers and dates are correct' },
+  { id: 'layout', label: 'Layout, positions and colours look the way I want' },
+  { id: 'spec', label: 'Size, quantity, material and finish on the order are right' },
+  { id: 'final', label: 'I understand it will be printed exactly as shown (without the watermark), and changes after approval may need a new order' },
+] as const;
+
 /**
- * Explicit approval: the customer must tick a statement. The checksum of the exact artwork shown is
+ * Explicit approval: the customer ticks every checklist item. The checksum of the exact artwork shown is
  * sent back so the server can refuse if the version changed underneath (POST /proofs/versions/:id/approve).
  */
-export function ApproveDialog({ open, onOpenChange, proofId, version, productName }: { open: boolean; onOpenChange: (o: boolean) => void; proofId: string; version: ProofVersion; productName: string }) {
-  const [agreed, setAgreed] = useState(false);
+export function ApproveDialog({
+  open,
+  onOpenChange,
+  proofId,
+  version,
+  productName,
+  onApproved,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  proofId: string;
+  version: ProofVersion;
+  productName: string;
+  /** called after the server confirms the approval */
+  onApproved?: (version: ProofVersion) => void;
+}) {
+  const [checked, setChecked] = useState<Record<string, boolean>>({});
+  const allChecked = APPROVAL_CHECKS.every((c) => checked[c.id]);
+  const remaining = APPROVAL_CHECKS.filter((c) => !checked[c.id]).length;
   const invalidate = useProofInvalidation(proofId);
   const approve = useMutation({
     mutationFn: () => post(`/proofs/versions/${version._id}/approve`, { checksum: version.checksum }),
     onSuccess: () => {
-      toast.success(`Proof v${version.version} approved`, { description: 'Thank you - your job is cleared for production.' });
+      toast.success(`Proof v${version.version} approved - production unlocked`, { description: 'We will print from this exact version and keep you posted.' });
       invalidate();
+      setChecked({});
       onOpenChange(false);
+      onApproved?.(version);
     },
     onError: (e) => {
       if (errorCode(e) === 'CHECKSUM_MISMATCH') toast.error('This proof was updated since you opened it. Please review the latest version.');
@@ -47,36 +74,41 @@ export function ApproveDialog({ open, onOpenChange, proofId, version, productNam
     <Dialog
       open={open}
       onOpenChange={(o) => {
-        if (!o) setAgreed(false);
+        if (approve.isPending) return;
+        if (!o) setChecked({});
         onOpenChange(o);
       }}
     >
-      <DialogContent>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Approve proof v{version.version}</DialogTitle>
-          <DialogDescription>{productName}. Approval is final for this version and releases it to production.</DialogDescription>
+          <DialogTitle>Approve proof v{version.version} for production?</DialogTitle>
+          <DialogDescription>{productName}. Approval is final for this version - it unlocks production, and print files are generated from exactly this artwork.</DialogDescription>
         </DialogHeader>
-        <div className="space-y-3 rounded-lg border bg-paper-50 p-4 text-sm">
-          <p className="font-medium text-ink">By approving I confirm that:</p>
-          <ul className="list-disc space-y-1 pl-5 text-ink-600">
-            <li>I have checked spelling, names, numbers, layout and colours on this proof.</li>
-            <li>The size, quantity, material and finish shown on the order are correct.</li>
-            <li>The job will be printed exactly as this proof shows (without the watermark), and changes after approval may require a new order.</li>
-          </ul>
+        <fieldset className="space-y-0.5 rounded-lg border bg-paper-50 p-1.5">
+          <legend className="sr-only">Approval checklist - tick every item</legend>
+          {APPROVAL_CHECKS.map((c) => {
+            const id = `approve-${c.id}`;
+            return (
+              <label key={c.id} htmlFor={id} className="flex cursor-pointer items-start gap-3 rounded-md p-2.5 text-sm transition-colors hover:bg-card">
+                <Checkbox id={id} checked={!!checked[c.id]} onCheckedChange={(v) => setChecked((prev) => ({ ...prev, [c.id]: v === true }))} className="mt-0.5" />
+                <span className={cn(checked[c.id] ? 'text-ink' : 'text-ink-600')}>{c.label}</span>
+              </label>
+            );
+          })}
+        </fieldset>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+          <span>Artwork fingerprint of this version</span>
           <ChecksumBadge checksum={version.checksum} />
         </div>
-        <label className="flex cursor-pointer items-start gap-3 text-sm">
-          <Checkbox checked={agreed} onCheckedChange={(v) => setAgreed(v === true)} className="mt-0.5" aria-label="I approve this proof" />
-          <span>
-            I approve proof <strong>version {version.version}</strong> for production.
-          </span>
-        </label>
-        <DialogFooter>
+        <DialogFooter className="sm:items-center">
+          <p className="text-xs text-muted-foreground sm:mr-auto" aria-live="polite">
+            {allChecked ? 'Ready to approve.' : `Tick ${remaining} more item${remaining === 1 ? '' : 's'} to approve.`}
+          </p>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={approve.isPending}>
-            Cancel
+            Not yet
           </Button>
-          <Button variant="secondary" disabled={!agreed} loading={approve.isPending} onClick={() => approve.mutate()}>
-            <CheckCircle2 /> Approve for production
+          <Button variant="secondary" disabled={!allChecked} loading={approve.isPending} onClick={() => approve.mutate()}>
+            <CheckCircle2 /> Approve v{version.version}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -84,39 +116,119 @@ export function ApproveDialog({ open, onOpenChange, proofId, version, productNam
   );
 }
 
+const CHANGE_TOPICS = ['Text / spelling', 'Colours', 'Layout / position', 'Image quality', 'Size / format'];
+const MIN_CHANGE = 5;
+
 export function RequestChangesDialog({ open, onOpenChange, proofId, version }: { open: boolean; onOpenChange: (o: boolean) => void; proofId: string; version: ProofVersion }) {
   const [message, setMessage] = useState('');
+  const [touched, setTouched] = useState(false);
+  const area = useRef<HTMLTextAreaElement>(null);
   const invalidate = useProofInvalidation(proofId);
   const req = useMutation({
     mutationFn: () => post(`/proofs/versions/${version._id}/request-changes`, { message: message.trim() }),
     onSuccess: () => {
-      toast.success('Change request sent', { description: 'Our studio will prepare a revised proof. You can also upload new artwork from the order page.' });
+      toast.success(`Change request sent for v${version.version}`, { description: 'Our studio will prepare a revised proof. You can also upload new artwork from the order page.' });
       invalidate();
       setMessage('');
+      setTouched(false);
       onOpenChange(false);
     },
     onError: (e) => toast.error(errorMessage(e, 'Could not send change request')),
   });
+  const tooShort = message.trim().length < MIN_CHANGE;
+  const submit = () => {
+    setTouched(true);
+    if (!tooShort && !req.isPending) req.mutate();
+  };
+  const addTopic = (topic: string) => {
+    setMessage((m) => `${m.trimEnd()}${m.trim() ? '\n' : ''}${topic}: `);
+    requestAnimationFrame(() => {
+      const el = area.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+    });
+  };
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+    <Dialog
+      open={open}
+      onOpenChange={(o) => {
+        if (!o) setTouched(false);
+        onOpenChange(o);
+      }}
+    >
+      <DialogContent
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto"
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          area.current?.focus();
+        }}
+      >
         <DialogHeader>
           <DialogTitle>Request changes to v{version.version}</DialogTitle>
-          <DialogDescription>Describe exactly what should change - text, positions, colours. Be specific so the next version is right first time.</DialogDescription>
+          <DialogDescription>Tell us exactly what should change. Specific notes - what, where and to what - get the next version right first time.</DialogDescription>
         </DialogHeader>
-        <div className="space-y-1.5">
-          <Label htmlFor="change-message">What needs to change?</Label>
-          <Textarea id="change-message" value={message} onChange={(e) => setMessage(e.target.value)} maxLength={2000} className="min-h-[130px]" placeholder="e.g. Move the logo 5 mm left and change 'Marathon' to 'Half Marathon'." />
-          <p className="text-right font-mono text-[10px] text-muted-foreground">{message.length}/2000</p>
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
-            Cancel
-          </Button>
-          <Button disabled={message.trim().length < 5} loading={req.isPending} onClick={() => req.mutate()}>
-            Send change request
-          </Button>
-        </DialogFooter>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            submit();
+          }}
+          className="space-y-3"
+        >
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Add a topic line">
+            {CHANGE_TOPICS.map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => addTopic(t)}
+                className="rounded-full border bg-card px-2.5 py-1 text-xs font-medium text-ink-600 transition-colors hover:border-ink-300 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                + {t}
+              </button>
+            ))}
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="change-message">What needs to change?</Label>
+            <Textarea
+              id="change-message"
+              ref={area}
+              value={message}
+              onChange={(e) => setMessage(e.target.value)}
+              onBlur={() => message && setTouched(true)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                  e.preventDefault();
+                  submit();
+                }
+              }}
+              maxLength={2000}
+              rows={6}
+              aria-invalid={touched && tooShort}
+              aria-describedby="change-message-help"
+              className="min-h-[150px] resize-y leading-relaxed"
+              placeholder={'e.g. Move the logo 5 mm to the left.\nChange "Marathon" to "Half Marathon" on the back.'}
+            />
+            <div id="change-message-help" className="flex items-start justify-between gap-3 text-xs">
+              {touched && tooShort ? (
+                <span className="text-destructive">Please describe the change in a few words (at least {MIN_CHANGE} characters).</span>
+              ) : (
+                <span className="hidden text-muted-foreground sm:inline">
+                  <kbd className="rounded border bg-muted px-1 font-mono text-[10px]">Ctrl</kbd> + <kbd className="rounded border bg-muted px-1 font-mono text-[10px]">Enter</kbd> to send
+                </span>
+              )}
+              <span className="ml-auto shrink-0 font-mono text-[10px] text-muted-foreground">{message.length}/2000</span>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" loading={req.isPending}>
+              Send change request
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );

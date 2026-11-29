@@ -3,8 +3,9 @@
  * registration marks, crop-mark frames, mono spec labels and scroll reveals.
  */
 import type { ReactNode } from 'react';
-import { motion, useReducedMotion } from 'framer-motion';
+import { motion } from 'framer-motion';
 import { cn } from '@/lib/utils';
+import { useReveal } from './useReveal';
 
 /** Printer's registration target. */
 export function RegistrationMark({ className, size = 28 }: { className?: string; size?: number }) {
@@ -42,18 +43,15 @@ export function SpecLabel({ k, v, className, dark }: { k: string; v?: ReactNode;
   );
 }
 
-/** Fade + rise on first scroll into view; disabled for reduced-motion users. */
+/**
+ * Subtle fade + rise as the block approaches the viewport; disabled for reduced-motion users.
+ * Content already on screen or scrolled past is revealed immediately (see useReveal).
+ */
 export function Reveal({ children, className, delay = 0, as = 'div' }: { children: ReactNode; className?: string; delay?: number; as?: 'div' | 'li' | 'section' }) {
-  const reduce = useReducedMotion();
+  const { ref, motionProps } = useReveal<HTMLElement>({ delay });
   const Comp = as === 'li' ? motion.li : as === 'section' ? motion.section : motion.div;
   return (
-    <Comp
-      className={className}
-      initial={reduce ? false : { opacity: 0, y: 18 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, margin: '-60px' }}
-      transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1], delay }}
-    >
+    <Comp ref={ref as never} className={className} {...motionProps}>
       {children}
     </Comp>
   );

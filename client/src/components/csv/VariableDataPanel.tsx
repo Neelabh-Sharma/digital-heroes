@@ -1,12 +1,14 @@
 /**
- * Variable-data (CSV) workflow inside the designer:
- *   1. add {{placeholder}} tokens to text           4. stats + paginated rows with issue codes
- *   2. upload CSV (POST /csv/jobs, saved design)   5. server previews of up to 3 rows
- *   3. map columns (PATCH /csv/jobs/:id/mapping)   6. attach to the cart line (csvJobId, qty = valid rows)
+ * Variable-data (CSV) workflow inside the designer, shown as a 4-step flow:
+ *   (prep) add {{placeholder}} tokens to text
+ *   1 Upload   - POST /csv/jobs (saves the design first); drag & drop or browse
+ *   2 Map      - PATCH /csv/jobs/:id/mapping validates every row
+ *   3 Preview  - stats + paginated rows with issue codes, "show on canvas", server previews (max 3)
+ *   4 Confirm  - attach to the cart line (csvJobId, qty = valid rows)
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { AlertTriangle, CheckCircle2, FileSpreadsheet, Link2, Link2Off, Loader2, RefreshCw, Sparkles, UploadCloud } from 'lucide-react';
+import { AlertTriangle, Braces, Check, CheckCircle2, FileSpreadsheet, Link2, Link2Off, Loader2, RefreshCw, Sparkles, UploadCloud } from 'lucide-react';
 import { errorMessage, patch, post, upload } from '@/services/api';
 import type { CsvJob, CsvRow } from '@/types/api';
 import { useDesigner } from '@/hooks/useDesignerStore';
@@ -42,6 +44,51 @@ function Stat({ label, value, tone }: { label: string; value: number; tone?: 'go
   );
 }
 
+type Step = 'upload' | 'map' | 'preview' | 'confirm';
+const STEPS: { key: Step; label: string }[] = [
+  { key: 'upload', label: 'Upload' },
+  { key: 'map', label: 'Map' },
+  { key: 'preview', label: 'Preview' },
+  { key: 'confirm', label: 'Confirm' },
+];
+
+function Stepper({ current, done }: { current: Step; done: Record<Step, boolean> }) {
+  return (
+    <ol className="grid grid-cols-4 border-b bg-paper-50 px-2 py-3" aria-label="Variable data steps">
+      {STEPS.map((st, i) => {
+        const active = st.key === current;
+        const ok = done[st.key];
+        return (
+          <li key={st.key} className="relative flex flex-col items-center gap-1 text-center" aria-current={active ? 'step' : undefined}>
+            {i > 0 && <span className={cn('absolute right-1/2 top-2.5 mr-3.5 h-px w-[calc(100%-28px)]', done[STEPS[i - 1].key] ? 'bg-forest/50' : 'bg-border')} aria-hidden />}
+            <span
+              className={cn(
+                'relative flex h-5 w-5 items-center justify-center rounded-full font-mono text-[10px] font-semibold transition-colors',
+                ok ? 'bg-forest text-paper' : active ? 'bg-copper text-paper' : 'bg-card text-ink-400 ring-1 ring-border',
+              )}
+            >
+              {ok ? <Check className="h-3 w-3" /> : i + 1}
+            </span>
+            <span className={cn('text-[10px] font-medium leading-tight', active ? 'text-ink' : 'text-ink-400')}>
+              {st.label}
+              {ok && <span className="sr-only"> (done)</span>}
+            </span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function ErrorNote({ message }: { message: string }) {
+  return (
+    <p role="alert" className="flex items-start gap-1.5 rounded-md bg-red-50 px-2.5 py-2 text-[11px] text-red-800">
+      <AlertTriangle className="mt-px h-3 w-3 shrink-0" />
+      {message}
+    </p>
+  );
+}
+
 export function VariableDataPanel({ tokens, job, onJob, attachedJobId, onAttach, onDetach, ensureSaved }: VariableDataPanelProps) {
   const elements = useDesigner((s) => s.elements);
   const setPreviewVars = useDesigner((s) => s.setPreviewVars);
@@ -55,7 +102,8 @@ export function VariableDataPanel({ tokens, job, onJob, attachedJobId, onAttach,
   const [previews, setPreviews] = useState<{ rowIndex: number; url: string }[] | null>(null);
   const [previewing, setPreviewing] = useState(false);
   const [shownRow, setShownRow] = useState<number | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ at: 'upload' | 'map' | 'preview'; message: string } | null>(null);
+  const [dragOver, setDragOver] = useState(false);
 
   useEffect(() => {
     setDraft(job ? initialMappingDraft(job) : null);
@@ -71,11 +119,12 @@ export function VariableDataPanel({ tokens, job, onJob, attachedJobId, onAttach,
 
   const onFile = async (file: File) => {
     setError(null);
-    if (!/\.csv$/i.test(file.name)) return setError('Please choose a .csv file (UTF-8, first row = column headers).');
-    if (file.size > MAX_CSV_BYTES) return setError('CSV files are limited to 5 MB.');
-    if (!placeholders.length) return setError('Add at least one {{placeholder}} to a text element first.');
+    const fail = (message: string) => setError({ at: 'upload', message });
+    if (!/\.csv$/i.test(file.name)) return fail(`"${file.name}" is not a .csv file. Export your sheet as CSV (UTF-8, first row = column headers).`);
+    if (file.size > MAX_CSV_BYTES) return fail('CSV files are limited to 5 MB - split the list into smaller files.');
+    if (!placeholders.length) return fail('Add at least one {{placeholder}} to a text element first.');
     const designId = await ensureSaved();
-    if (!designId) return;
+    if (!designId) return fail('The design has to be saved before data can be attached - fix the pre-flight errors first.');
     const form = new FormData();
     form.append('designId', designId);
     form.append('file', file);
@@ -90,7 +139,7 @@ export function VariableDataPanel({ tokens, job, onJob, attachedJobId, onAttach,
       if (attachedJobId) onDetach();
       toast.success(`${created.stats.total || 'CSV'} rows read - check the column mapping`);
     } catch (err) {
-      setError(errorMessage(err, 'CSV upload failed'));
+      setError({ at: 'upload', message: errorMessage(err, 'CSV upload failed') });
     } finally {
       setUploadPct(null);
     }
@@ -102,14 +151,17 @@ export function VariableDataPanel({ tokens, job, onJob, attachedJobId, onAttach,
     setValidating(true);
     try {
       // the server validates overflow against the SAVED design, so save edits first
-      if (!(await ensureSaved())) return;
+      if (!(await ensureSaved())) {
+        setError({ at: 'map', message: 'Save failed - fix the pre-flight errors, then validate again.' });
+        return;
+      }
       const next = await patch<CsvJob>(`/csv/jobs/${job._id}/mapping`, { mapping: draft.mapping, uniqueColumn: draft.uniqueColumn, requiredPlaceholders: draft.requiredPlaceholders });
       onJob(next);
       setPreviews(null);
       if (attached) onAttach(next);
       toast[next.stats.invalid ? 'warning' : 'success'](`${next.stats.valid} valid / ${next.stats.invalid} invalid rows`);
     } catch (err) {
-      setError(errorMessage(err, 'Validation failed'));
+      setError({ at: 'map', message: errorMessage(err, 'Validation failed') });
     } finally {
       setValidating(false);
     }
@@ -123,7 +175,7 @@ export function VariableDataPanel({ tokens, job, onJob, attachedJobId, onAttach,
       const res = await post<{ previews: { rowIndex: number; url: string }[] }>(`/csv/jobs/${job._id}/preview`, selectedRows.length ? { rows: selectedRows } : {});
       setPreviews(res.previews);
     } catch (err) {
-      setError(errorMessage(err, 'Preview failed'));
+      setError({ at: 'preview', message: errorMessage(err, 'Preview failed') });
     } finally {
       setPreviewing(false);
     }
@@ -141,15 +193,20 @@ export function VariableDataPanel({ tokens, job, onJob, attachedJobId, onAttach,
     setPreviewVars(vars);
   };
 
+  const done: Record<Step, boolean> = { upload: !!job, map: !!validated, preview: !!validated && (!!previews?.length || shownRow != null), confirm: attached };
+  const current: Step = !job ? 'upload' : !validated ? 'map' : attached ? 'confirm' : done.preview ? 'confirm' : 'preview';
+  const unmapped = job && draft ? job.placeholders.filter((p) => !draft.mapping[p]) : [];
+
   return (
     <div>
-      <Section title="1 · Placeholders">
+      <Stepper current={current} done={done} />
+      <Section title="Before you start · placeholders">
         <p className="text-[11px] leading-relaxed text-muted-foreground">Each CSV row produces one print with these tokens replaced - e.g. a bib number and rider name.</p>
         <PlaceholderButtons tokens={allTokens} />
         <p className="font-mono text-[10px] text-ink-400">In this design: {placeholders.length ? placeholders.map((p) => `{{${p}}}`).join(' ') : 'none yet'}</p>
       </Section>
 
-      <Section title="2 · Data file">
+      <Section title="1 · Upload your list">
         <input
           ref={fileRef}
           type="file"
@@ -181,17 +238,38 @@ export function VariableDataPanel({ tokens, job, onJob, attachedJobId, onAttach,
               Replace
             </Button>
           </div>
+        ) : !placeholders.length ? (
+          <div className="flex w-full flex-col items-center gap-1.5 rounded-xl border-2 border-dashed border-ink-300/40 bg-paper-50 px-3 py-5 text-center">
+            <Braces className="h-5 w-5 text-ink-400" />
+            <span className="text-xs font-semibold text-ink-600">Add a placeholder first</span>
+            <span className="max-w-[220px] text-[11px] leading-relaxed text-muted-foreground">Click a token above (e.g. bib or name) so each CSV row has somewhere to go.</span>
+          </div>
         ) : (
           <button
             type="button"
             onClick={() => fileRef.current?.click()}
-            className="flex w-full flex-col items-center gap-1.5 rounded-xl border-2 border-dashed border-ink-300/60 bg-paper-50 px-3 py-5 text-center hover:border-copper hover:bg-copper-100/30"
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragOver(true);
+            }}
+            onDragLeave={() => setDragOver(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragOver(false);
+              const f = e.dataTransfer.files?.[0];
+              if (f) void onFile(f);
+            }}
+            className={cn(
+              'flex w-full flex-col items-center gap-1.5 rounded-xl border-2 border-dashed bg-paper-50 px-3 py-5 text-center transition-colors hover:border-copper hover:bg-copper-100/30',
+              dragOver ? 'border-copper bg-copper-100/40' : 'border-ink-300/60',
+            )}
           >
             <UploadCloud className="h-5 w-5 text-copper" />
-            <span className="text-xs font-semibold">Upload CSV</span>
+            <span className="text-xs font-semibold">Drop a CSV here or browse</span>
             <span className="font-mono text-[10px] uppercase tracking-wider text-ink-400">UTF-8 · header row · max 5 MB</span>
           </button>
         )}
+        {error?.at === 'upload' && <ErrorNote message={error.message} />}
         {stale && (
           <p className="flex items-start gap-1.5 rounded-md bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800">
             <AlertTriangle className="mt-px h-3 w-3 shrink-0" />
@@ -201,16 +279,24 @@ export function VariableDataPanel({ tokens, job, onJob, attachedJobId, onAttach,
       </Section>
 
       {job && draft && (
-        <Section title="3 · Column mapping">
+        <Section title="2 · Map columns">
+          <p className="text-[11px] leading-relaxed text-muted-foreground">Match each placeholder to a column in your file. We pre-filled the obvious ones.</p>
           <CsvMappingTable job={job} draft={draft} onChange={setDraft} />
+          {unmapped.length > 0 && (
+            <p className="flex items-start gap-1.5 rounded-md bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800">
+              <AlertTriangle className="mt-px h-3 w-3 shrink-0" />
+              {unmapped.map((u) => `{{${u}}}`).join(', ')} {unmapped.length > 1 ? 'are' : 'is'} not mapped and will print empty.
+            </p>
+          )}
           <Button className="w-full" variant={validated ? 'outline' : 'default'} onClick={validate} loading={validating}>
             {validated ? <RefreshCw /> : <CheckCircle2 />} {validated ? 'Re-validate rows' : 'Validate all rows'}
           </Button>
+          {error?.at === 'map' && <ErrorNote message={error.message} />}
         </Section>
       )}
 
       {job && validated && (
-        <Section title="4 · Results">
+        <Section title="3 · Check & preview">
           <div className="grid grid-cols-3 gap-1.5">
             <Stat label="Valid" value={job.stats.valid} tone="good" />
             <Stat label="Invalid" value={job.stats.invalid} tone="bad" />
@@ -229,13 +315,14 @@ export function VariableDataPanel({ tokens, job, onJob, attachedJobId, onAttach,
           <Button variant="outline" className="w-full" onClick={preview} loading={previewing}>
             <Sparkles /> {selectedRows.length ? `Render ${selectedRows.length} selected row${selectedRows.length > 1 ? 's' : ''}` : 'Render first rows'}
           </Button>
+          {error?.at === 'preview' && <ErrorNote message={error.message} />}
           {previews && (
             <div className="grid grid-cols-1 gap-2">
               {previews.length === 0 && <p className="text-[11px] text-muted-foreground">No valid rows to preview.</p>}
               {previews.map((p) => (
                 <a key={p.rowIndex} href={p.url} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-lg border bg-paper-50">
-                  <img src={p.url} alt={`Server preview of row ${p.rowIndex + 1}`} className="w-full object-contain" loading="lazy" />
-                  <span className="block border-t px-2 py-1 font-mono text-[10px] text-ink-400">Row {p.rowIndex + 1} · watermarked proof</span>
+                  <img src={p.url} alt={`Server preview of row ${p.rowIndex}`} className="w-full object-contain" loading="lazy" />
+                  <span className="block border-t px-2 py-1 font-mono text-[10px] text-ink-400">Row {p.rowIndex} · watermarked proof</span>
                 </a>
               ))}
             </div>
@@ -244,7 +331,7 @@ export function VariableDataPanel({ tokens, job, onJob, attachedJobId, onAttach,
       )}
 
       {job && validated && (
-        <Section title="5 · Use for this order">
+        <Section title="4 · Confirm for this order">
           {attached ? (
             <div className="space-y-2">
               <p className="flex items-center gap-1.5 text-xs text-forest">
@@ -263,14 +350,6 @@ export function VariableDataPanel({ tokens, job, onJob, attachedJobId, onAttach,
         </Section>
       )}
 
-      {error && (
-        <div className="px-4 pb-4">
-          <p role="alert" className="flex items-start gap-1.5 rounded-md bg-red-50 px-2.5 py-2 text-[11px] text-red-800">
-            <AlertTriangle className="mt-px h-3 w-3 shrink-0" />
-            {error}
-          </p>
-        </div>
-      )}
     </div>
   );
 }

@@ -1,8 +1,8 @@
 /**
  * Designer session orchestration: loads product / design / template from the deep link,
  * initialises the document store, and implements save (POST/PATCH /designs), server proof
- * preview, export, admin "save as template", local draft autosave, CSV attachment and
- * add-to-cart. UI components stay presentational.
+ * preview, export, admin "save as template", server autosave (debounced, with offline retry)
+ * + local draft backup, CSV attachment and add-to-cart. UI components stay presentational.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -35,6 +35,23 @@ interface DraftRecord {
   designId?: string;
   doc: { name: string; widthMm: number; heightMm: number; background: string; elements: Design['elements'] };
 }
+/** Server save state shown in the toolbar ("Saving..." / "Saved 10:42" / "Offline - retrying"). */
+export type SaveStatus =
+  | { kind: 'idle' }
+  | { kind: 'saving'; auto: boolean }
+  | { kind: 'saved'; at: number }
+  | { kind: 'offline'; retryAt: number }
+  | { kind: 'error'; message: string; retryAt?: number };
+
+/** Quiet period after the last edit before autosaving (drags / typing bursts = one save). */
+const AUTOSAVE_MS = 2500;
+const RETRY_STEPS_MS = [4000, 8000, 15000, 30000];
+
+const isNetworkError = (err: unknown) => {
+  const e = err as { response?: unknown; code?: string };
+  return !e?.response || e.code === 'ERR_NETWORK' || e.code === 'ECONNABORTED';
+};
+
 const draftKey = (slug: string, designId?: string) => `dh-designer-draft:${slug}:${designId ?? 'new'}`;
 const readDraft = (key: string): DraftRecord | null => {
   try {
@@ -95,6 +112,7 @@ export function useDesignerSession(slug: string) {
   const [exporting, setExporting] = useState(false);
   const [preview, setPreview] = useState<{ open: boolean; url?: string; loading: boolean; error?: string }>({ open: false, loading: false });
   const [templateSaving, setTemplateSaving] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>({ kind: 'idle' });
 
   const elements = useDesigner((s) => s.elements);
   const ctx = useDesigner((s) => s.ctx);
@@ -119,6 +137,7 @@ export function useDesignerSession(slug: string) {
     else if (template) doc = { ...doc, name: template.name, background: template.background || '#FFFFFF', elements: scaleElementsToSize(sortByZ(template.elements), template, pctx) };
 
     useDesigner.getState().load({ ctx: pctx, doc, designId: design?._id, templateId: design?.template ?? template?._id, version: design?.version });
+    if (design) setSaveStatus({ kind: 'saved', at: Date.parse(design.updatedAt) || Date.now() });
 
     const cfg = design?.configuration;
     const q = product.quantity;
@@ -134,7 +153,15 @@ export function useDesignerSession(slug: string) {
 
     // offer an unsaved local draft
     const draft = readDraft(draftKey(slug, design?._id));
-    if (draft && (!design || draft.savedAt > Date.parse(design.updatedAt))) {
+    const sameAsLoaded =
+      !!draft && JSON.stringify([draft.doc.name, draft.doc.widthMm, draft.doc.heightMm, draft.doc.background, draft.doc.elements]) === JSON.stringify([doc.name, doc.widthMm, doc.heightMm, doc.background, doc.elements]);
+    if (draft && sameAsLoaded) {
+      try {
+        localStorage.removeItem(draftKey(slug, design?._id));
+      } catch {
+        /* ignore */
+      }
+    } else if (draft && (!design || draft.savedAt > Date.parse(design.updatedAt))) {
       toast('Unsaved draft found on this device', {
         description: `From ${new Date(draft.savedAt).toLocaleString()}`,
         duration: 15000,
@@ -158,6 +185,8 @@ export function useDesignerSession(slug: string) {
       if (t) clearTimeout(t);
       t = setTimeout(() => {
         const st = useDesigner.getState();
+        // a server save may have landed meanwhile - a clean doc needs no local backup
+        if (!st.dirty) return;
         const rec: DraftRecord = { savedAt: Date.now(), designId: st.designId, doc: { name: st.name, widthMm: st.widthMm, heightMm: st.heightMm, background: st.background, elements: st.elements } };
         try {
           localStorage.setItem(draftKey(slug, st.designId), JSON.stringify(rec));
@@ -203,18 +232,40 @@ export function useDesignerSession(slug: string) {
 
   /* ---------------- save ---------------- */
   const inflight = useRef<Promise<string | null> | null>(null);
+  const retryStep = useRef(0);
+  const autoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /**
+   * (Re)schedule a silent server save. Skipped when nothing is dirty or a brand-new design is
+   * still empty; waits for an in-flight save and re-arms if edits arrived meanwhile.
+   */
+  function scheduleAutosave(ms: number) {
+    if (autoTimer.current) clearTimeout(autoTimer.current);
+    autoTimer.current = setTimeout(async () => {
+      autoTimer.current = null;
+      const st = useDesigner.getState();
+      if (!st.dirty || (!st.designId && st.elements.length === 0)) return;
+      if (inflight.current) {
+        await inflight.current.catch(() => null);
+        if (useDesigner.getState().dirty) scheduleAutosave(AUTOSAVE_MS);
+        return;
+      }
+      const id = await saveRef.current({ quiet: true, auto: true });
+      if (id && useDesigner.getState().dirty) scheduleAutosave(AUTOSAVE_MS);
+    }, ms);
+  }
   const save = useCallback(
-    (opts: { quiet?: boolean } = {}): Promise<string | null> => {
+    (opts: { quiet?: boolean; auto?: boolean } = {}): Promise<string | null> => {
       if (inflight.current) return inflight.current;
       const run = async (): Promise<string | null> => {
         const s = useDesigner.getState();
         if (!detail || !s.ctx) return null;
         const errs = validateDesign(s.elements, s.ctx, assets).filter((i) => i.severity === 'error');
         if (errs.length) {
-          toast.error(`Fix ${errs.length} print-area issue${errs.length > 1 ? 's' : ''} before saving`, { description: errs[0].message });
+          // autosave stays silent - the toolbar shows "Fix N issues to save"
+          if (!opts.auto) toast.error(`Fix ${errs.length} print-area issue${errs.length > 1 ? 's' : ''} before saving`, { description: errs[0].message });
           return null;
         }
-        const snapshotElements = s.elements;
+        const snap0 = { elements: s.elements, name: s.name, background: s.background, widthMm: s.widthMm, heightMm: s.heightMm };
         const body: DesignInput = {
           productId: detail.product._id,
           templateId: s.templateId,
@@ -225,11 +276,15 @@ export function useDesignerSession(slug: string) {
           elements: normaliseForSave(s.elements),
           configuration: quoteReq ?? undefined,
         };
-        setSaving(true);
+        if (!opts.auto) setSaving(true);
+        setSaveStatus({ kind: 'saving', auto: !!opts.auto });
         try {
           const saved = s.designId ? await patch<Design>(`/designs/${s.designId}`, body) : await post<Design>('/designs', body);
-          const unchanged = useDesigner.getState().elements === snapshotElements;
+          const now = useDesigner.getState();
+          const unchanged = now.elements === snap0.elements && now.name === snap0.name && now.background === snap0.background && now.widthMm === snap0.widthMm && now.heightMm === snap0.heightMm;
           useDesigner.setState({ designId: saved._id, version: saved.version, dirty: !unchanged, serverIssues: [] });
+          setSaveStatus({ kind: 'saved', at: Date.now() });
+          retryStep.current = 0;
           try {
             localStorage.removeItem(draftKey(slug, undefined));
             localStorage.removeItem(draftKey(slug, saved._id));
@@ -242,18 +297,28 @@ export function useDesignerSession(slug: string) {
             next.delete('template');
             setSp(next, { replace: true });
           }
-          if (!opts.quiet) toast.success(s.designId ? 'Design saved' : 'Design saved to your account');
+          if (!opts.quiet && !opts.auto) toast.success(s.designId ? 'Design saved' : 'Design saved to your account');
           return saved._id;
         } catch (err) {
           const code = errorCode(err);
           if (code === 'DESIGN_OUT_OF_BOUNDS' || code === 'VALIDATION_ERROR') {
             const parsed = parseServerIssues(err, s.elements);
             useDesigner.getState().setServerIssues(parsed);
-            toast.error('The print server rejected some elements', { description: parsed[0]?.message });
-          } else toast.error(errorMessage(err, 'Could not save design'));
+            // no retry loop: the next edit re-arms autosave
+            setSaveStatus({ kind: 'error', message: 'Print server rejected some elements' });
+            if (!opts.auto) toast.error('The print server rejected some elements', { description: parsed[0]?.message });
+          } else {
+            const delay = RETRY_STEPS_MS[Math.min(retryStep.current, RETRY_STEPS_MS.length - 1)];
+            retryStep.current += 1;
+            const retryAt = Date.now() + delay;
+            const offline = isNetworkError(err);
+            setSaveStatus(offline ? { kind: 'offline', retryAt } : { kind: 'error', message: errorMessage(err, 'Could not save'), retryAt });
+            scheduleAutosave(delay);
+            if (!opts.auto) toast.error(offline ? 'You appear to be offline - your changes are kept and we will keep retrying' : errorMessage(err, 'Could not save design'));
+          }
           return null;
         } finally {
-          setSaving(false);
+          if (!opts.auto) setSaving(false);
         }
       };
       inflight.current = run().finally(() => (inflight.current = null));
@@ -261,6 +326,30 @@ export function useDesignerSession(slug: string) {
     },
     [detail, assets, quoteReq, slug, sp, setSp],
   );
+
+  /* ---------------- server autosave ---------------- */
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  useEffect(() => {
+    if (!initialised) return;
+    // every document edit re-arms the debounce, so a burst of changes => one PATCH
+    const unsub = useDesigner.subscribe((st, prev) => {
+      if (!st.dirty) return;
+      const docChanged = st.elements !== prev.elements || st.name !== prev.name || st.background !== prev.background || st.widthMm !== prev.widthMm || st.heightMm !== prev.heightMm;
+      if (!docChanged && prev.dirty) return;
+      retryStep.current = 0;
+      scheduleAutosave(AUTOSAVE_MS);
+    });
+    const onOnline = () => {
+      if (useDesigner.getState().dirty) scheduleAutosave(300);
+    };
+    window.addEventListener('online', onOnline);
+    return () => {
+      unsub();
+      window.removeEventListener('online', onOnline);
+      if (autoTimer.current) clearTimeout(autoTimer.current);
+    };
+  }, [initialised]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const ensureSaved = useCallback(async (): Promise<string | null> => {
     const s = useDesigner.getState();
@@ -450,6 +539,7 @@ export function useDesignerSession(slug: string) {
     quoteQ,
     save,
     saving,
+    saveStatus,
     ensureSaved,
     preview,
     setPreview,

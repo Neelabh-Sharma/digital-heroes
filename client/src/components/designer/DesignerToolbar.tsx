@@ -1,10 +1,16 @@
-/** Top bar: back, design name + save state, undo/redo, pre-flight badge, preview, export, save. */
-import { ArrowLeft, Download, Eye, FileImage, FileText, LayoutTemplate, MoreHorizontal, Redo2, Save, Undo2, FileCode2, ShieldAlert, ShieldCheck } from 'lucide-react';
+/**
+ * Top bar: back, design name + autosave state, undo/redo, panel toggles, pre-flight popover,
+ * shortcuts help, preview, export, save.
+ */
+import { ArrowLeft, Download, Eye, FileImage, FileText, LayoutTemplate, MoreHorizontal, PanelLeft, PanelRight, Redo2, Save, Undo2, FileCode2 } from 'lucide-react';
 import { useDesigner } from '@/hooks/useDesignerStore';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/misc';
 import { cn } from '@/lib/utils';
+import type { SaveStatus } from '@/hooks/useDesignerSession';
+import type { DesignIssue } from '@/utils/designValidation';
 import { IconButton } from './controls';
+import { PreflightPopover, SaveStatusPill, ShortcutsPopover } from './DesignerChrome';
 
 export type ExportFormat = 'pdf' | 'svg' | 'png';
 
@@ -19,22 +25,24 @@ export interface DesignerToolbarProps {
   exporting: boolean;
   isAdmin: boolean;
   onSaveTemplate: () => void;
+  saveStatus: SaveStatus;
+  issues: DesignIssue[];
   errors: number;
   warnings: number;
-  onShowIssues: () => void;
+  onFixAll?: () => void;
+  leftOpen: boolean;
+  rightOpen: boolean;
+  onToggleLeft: () => void;
+  onToggleRight: () => void;
 }
 
 export function DesignerToolbar(p: DesignerToolbarProps) {
   const name = useDesigner((s) => s.name);
   const setName = useDesigner((s) => s.setName);
-  const dirty = useDesigner((s) => s.dirty);
-  const designId = useDesigner((s) => s.designId);
-  const version = useDesigner((s) => s.version);
   const canUndo = useDesigner((s) => s.past.length > 0 || !!s.pending);
   const canRedo = useDesigner((s) => s.future.length > 0);
   const undo = useDesigner((s) => s.undo);
   const redo = useDesigner((s) => s.redo);
-  const status = !designId ? 'Not saved yet' : dirty ? 'Unsaved changes' : `Saved${version ? ` · v${version}` : ''}`;
 
   return (
     <header className="flex h-14 shrink-0 items-center gap-1.5 border-b bg-ink px-2 text-paper sm:gap-2 sm:px-3">
@@ -51,7 +59,7 @@ export function DesignerToolbar(p: DesignerToolbarProps) {
           maxLength={120}
         />
         <p className="truncate px-1 font-mono text-[10px] uppercase tracking-wider text-paper/50">
-          <span className={cn(dirty && 'text-copper-500')}>{status}</span>
+          <SaveStatusPill status={p.saveStatus} errorCount={p.errors} />
           <span className="hidden sm:inline"> · {p.productName} · {p.sizeLabel}</span>
         </p>
       </div>
@@ -62,20 +70,17 @@ export function DesignerToolbar(p: DesignerToolbarProps) {
         <IconButton label="Redo (Ctrl+Y)" onClick={redo} disabled={!canRedo}>
           <Redo2 />
         </IconButton>
+        <span className="mx-1 hidden h-5 w-px bg-white/15 lg:block" />
+        <IconButton label={p.leftOpen ? 'Hide left panel' : 'Show left panel'} onClick={p.onToggleLeft} className={cn('hidden lg:inline-flex', !p.leftOpen && 'bg-white/10')}>
+          <PanelLeft />
+        </IconButton>
+        <IconButton label={p.rightOpen ? 'Hide right panel' : 'Show right panel'} onClick={p.onToggleRight} className={cn('hidden lg:inline-flex', !p.rightOpen && 'bg-white/10')}>
+          <PanelRight />
+        </IconButton>
       </div>
       <div className="hidden flex-1 sm:block" />
-      <button
-        type="button"
-        onClick={p.onShowIssues}
-        className={cn(
-          'hidden h-8 items-center gap-1.5 rounded-md px-2.5 font-mono text-[11px] md:inline-flex',
-          p.errors ? 'bg-red-500/20 text-red-200' : p.warnings ? 'bg-amber-400/15 text-amber-200' : 'bg-forest-500/25 text-forest-100',
-        )}
-        title="Pre-flight checks"
-      >
-        {p.errors ? <ShieldAlert className="h-3.5 w-3.5" /> : <ShieldCheck className="h-3.5 w-3.5" />}
-        {p.errors ? `${p.errors} error${p.errors > 1 ? 's' : ''}` : p.warnings ? `${p.warnings} warning${p.warnings > 1 ? 's' : ''}` : 'Print-ready'}
-      </button>
+      <PreflightPopover issues={p.issues} errors={p.errors} warnings={p.warnings} onFixAll={p.onFixAll} className="hidden md:inline-flex" />
+      <ShortcutsPopover className="hidden md:flex" />
       <Button size="sm" variant="ghost" className="hidden text-paper hover:bg-white/10 lg:inline-flex" onClick={p.onPreview}>
         <Eye /> Proof preview
       </Button>

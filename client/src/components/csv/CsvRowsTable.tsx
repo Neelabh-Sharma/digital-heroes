@@ -106,10 +106,10 @@ export function CsvRowsTable({
                         checked={selected.includes(row.rowIndex)}
                         disabled={!selected.includes(row.rowIndex) && selected.length >= 3}
                         onCheckedChange={() => onToggle(row.rowIndex)}
-                        aria-label={`Select row ${row.rowIndex + 1} for preview`}
+                        aria-label={`Select row ${row.rowIndex} for preview`}
                       />
                     </td>
-                    <td className="px-1.5 py-1.5 font-mono text-ink-400">{row.rowIndex + 1}</td>
+                    <td className="px-1.5 py-1.5 font-mono text-ink-400">{row.rowIndex}</td>
                     {cols.map((c) => {
                       const iss = cellIssues(row, c);
                       return (
@@ -143,7 +143,7 @@ export function CsvRowsTable({
                         type="button"
                         onClick={() => onShowRow(shownRow === row.rowIndex ? null : row)}
                         className={cn('rounded p-1 hover:bg-muted', shownRow === row.rowIndex ? 'text-copper' : 'text-ink-400')}
-                        aria-label={`Show row ${row.rowIndex + 1} on canvas`}
+                        aria-label={`Show row ${row.rowIndex} on canvas`}
                         title="Show on canvas"
                       >
                         <Eye className="h-3.5 w-3.5" />

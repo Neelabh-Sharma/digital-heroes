@@ -5,10 +5,10 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Ban, CreditCard, Download, MessageSquareWarning, PenTool, Repeat } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Ban, CreditCard, Download, FileCheck2, MessageSquareWarning, PenTool, Repeat } from 'lucide-react';
 import { toast } from 'sonner';
 import { ErrorState, PageHeader } from '@/components/common/PageHeader';
-import { OrderStatusBadge, PaymentBadge, PipelineTracker } from '@/components/common/StatusBadge';
+import { OrderStatusBadge, PaymentBadge } from '@/components/common/StatusBadge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/card';
 import { errorMessage, get, post } from '@/services/api';
@@ -18,6 +18,7 @@ import { ConfirmDialog, Panel, Spec } from '@/components/dashboard/ui';
 import { openSignedUrl, qk, startCheckout } from '@/components/dashboard/lib';
 import { OrderItemCard, PriceBreakdown, StatusTimeline } from '@/components/orders/OrderParts';
 import { ReviseArtworkDialog } from '@/components/orders/ReviseArtworkDialog';
+import { OrderPipeline } from '@/components/orders/OrderPipeline';
 
 export default function OrderDetailPage() {
   const { orderId = '' } = useParams();
@@ -110,11 +111,33 @@ export default function OrderDetailPage() {
         }
       />
 
-      {order.status !== 'CANCELLED' && (
+      {order.status !== 'CANCELLED' ? (
         <Panel bodyClassName="py-5">
-          <PipelineTracker status={order.status} />
-          {isQuote && <p className="mt-4 text-sm text-muted-foreground">This order is a saved quote. Production starts once payment is confirmed by our payment provider.</p>}
+          <OrderPipeline
+            status={order.status}
+            history={order.statusHistory}
+            attention={awaiting.length > 0 || canPay}
+            note={
+              isQuote
+                ? canPay
+                  ? 'Saved as a quote - production starts once payment is confirmed by our payment provider.'
+                  : 'Payment is being confirmed - production starts as soon as it clears.'
+                : order.status === 'PROOF' && !awaiting.length
+                  ? changesRequested.length
+                    ? 'Changes requested - a revised proof is on its way.'
+                    : 'Proofs approved - our studio will start production shortly.'
+                  : undefined
+            }
+          />
         </Panel>
+      ) : (
+        <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+          <Ban className="mt-0.5 h-5 w-5 shrink-0" />
+          <div>
+            <p className="font-semibold">This order was cancelled</p>
+            <p className="mt-0.5">Nothing will be printed or charged. You can start a new order at any time.</p>
+          </div>
+        </div>
       )}
 
       {changesRequested.length > 0 && (
@@ -127,12 +150,20 @@ export default function OrderDetailPage() {
         </div>
       )}
       {awaiting.length > 0 && (
-        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-copper/30 bg-copper-100/60 p-4 text-sm text-copper-700">
-          <span className="min-w-0 flex-1 font-medium">
-            {awaiting.length} proof{awaiting.length === 1 ? '' : 's'} waiting for your approval.
+        <div className="flex flex-col gap-3 rounded-xl border border-copper/40 bg-copper-100/60 p-4 sm:flex-row sm:items-center">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-copper text-paper">
+            <FileCheck2 className="h-5 w-5" />
           </span>
-          <Button asChild size="sm">
-            <Link to={`/dashboard/proofs/${awaiting[0].proof}`}>Review proof</Link>
+          <div className="min-w-0 flex-1 text-sm">
+            <p className="font-semibold text-ink">
+              {awaiting.length === 1 ? `Proof for line ${awaiting[0].lineNumber} is waiting for your approval` : `${awaiting.length} proofs are waiting for your approval`}
+            </p>
+            <p className="mt-0.5 text-ink-600">Production starts on each item as soon as you approve its proof.</p>
+          </div>
+          <Button asChild className="shrink-0">
+            <Link to={`/dashboard/proofs/${awaiting[0].proof}`}>
+              Review proof <ArrowRight />
+            </Link>
           </Button>
         </div>
       )}
@@ -217,10 +248,14 @@ export default function OrderDetailPage() {
 
 function DetailSkeleton() {
   return (
-    <div className="space-y-6">
+    <div className="space-y-6" aria-busy="true" aria-label="Loading order">
       <Skeleton className="h-5 w-24" />
-      <Skeleton className="h-10 w-64" />
-      <Skeleton className="h-20 rounded-xl" />
+      <div className="space-y-2">
+        <Skeleton className="h-3 w-40" />
+        <Skeleton className="h-9 w-64" />
+        <Skeleton className="h-5 w-40 rounded-full" />
+      </div>
+      <Skeleton className="h-[132px] rounded-xl" />
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="space-y-4">
           <Skeleton className="h-48 rounded-xl" />

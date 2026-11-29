@@ -18,7 +18,7 @@ type Row = TemplateSummary & Partial<Pick<Template, 'isActive'>>;
 export default function AdminTemplatesPage() {
   const qc = useQueryClient();
   const [sp, setSp] = useSearchParams();
-  const products = useQuery({ queryKey: [...qk.products, 'admin-all'], queryFn: () => fetchPage<Product>('/products/admin/all', { status: 'all', limit: 200 }) });
+  const products = useQuery({ queryKey: [...qk.products, 'admin-all'], queryFn: () => fetchPage<Product>('/products/admin/all', { status: 'all', limit: 100 }) });
   const productId = sp.get('product') ?? '';
   const product = products.data?.data.find((p) => p._id === productId);
   useEffect(() => {
@@ -36,7 +36,7 @@ export default function AdminTemplatesPage() {
     // DELETE /templates/:id is a soft delete (deactivate) server-side; reactivation is a PATCH.
     mutationFn: (a: { kind: 'deactivate' | 'activate'; id: string }) => (a.kind === 'deactivate' ? del(`/templates/${a.id}`) : patch(`/templates/${a.id}`, { isActive: true })),
     onSuccess: (_r, a) => {
-      toast.success(a.kind === 'activate' ? 'Template activated' : 'Template deactivated - hidden from customers');
+      toast.success(a.kind === 'activate' ? 'Template is live - customers can start from it' : 'Template deactivated - hidden from customers');
       setAction(null);
       invalidate();
     },
@@ -59,8 +59,11 @@ export default function AdminTemplatesPage() {
           )
         }
       />
-      <div className="mb-5 max-w-sm">
-        <NativeSelect aria-label="Product" value={productId} onChange={(e) => setSp({ product: e.target.value }, { replace: true })} disabled={products.isLoading}>
+      <div className="mb-5 flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
+        <label htmlFor="template-product" className="eyebrow shrink-0">
+          Product
+        </label>
+        <NativeSelect id="template-product" className="sm:max-w-sm" value={productId} onChange={(e) => setSp({ product: e.target.value }, { replace: true })} disabled={products.isLoading}>
           {(products.data?.data ?? []).map((p) => (
             <option key={p._id} value={p._id}>
               {p.category?.name ? `${p.category.name} - ` : ''}
@@ -68,6 +71,11 @@ export default function AdminTemplatesPage() {
             </option>
           ))}
         </NativeSelect>
+        {templates.data && (
+          <span className="font-mono text-[11px] text-muted-foreground sm:ml-auto">
+            {templates.data.length} template{templates.data.length === 1 ? '' : 's'} · {templates.data.filter((t) => t.isActive !== false).length} live
+          </span>
+        )}
       </div>
 
       {products.isError ? (
@@ -77,7 +85,20 @@ export default function AdminTemplatesPage() {
       ) : templates.isError ? (
         <ErrorState message={errorMessage(templates.error)} onRetry={() => templates.refetch()} />
       ) : !templates.data?.length ? (
-        <EmptyState icon={<LayoutTemplate className="h-5 w-5" />} title="No templates for this product" description="Templates are created from the seed or via POST /templates." />
+        <EmptyState
+          icon={<LayoutTemplate className="h-5 w-5" />}
+          title={`No templates for ${product?.name ?? 'this product'} yet`}
+          description="Customers start from a blank canvas. Templates are loaded from the seed data or created via the API."
+          action={
+            product ? (
+              <Button asChild size="sm" variant="outline">
+                <Link to={designerLink(product.slug, { widthMm: product.dimensions?.defaultWidthMm, heightMm: product.dimensions?.defaultHeightMm })}>
+                  <PenTool /> Open blank designer
+                </Link>
+              </Button>
+            ) : undefined
+          }
+        />
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {templates.data.map((t) => {
@@ -112,7 +133,7 @@ export default function AdminTemplatesPage() {
                       </Button>
                     )}
                     {inactive ? (
-                      <Button size="sm" variant="ghost" onClick={() => mutate.mutate({ kind: 'activate', id: t._id })}>
+                      <Button size="sm" variant="ghost" className="ml-auto" loading={mutate.isPending && mutate.variables?.id === t._id} onClick={() => mutate.mutate({ kind: 'activate', id: t._id })}>
                         Activate
                       </Button>
                     ) : (

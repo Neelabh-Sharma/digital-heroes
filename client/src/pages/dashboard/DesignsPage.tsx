@@ -13,7 +13,7 @@ import { del, errorMessage, post } from '@/services/api';
 import { formatDate } from '@/lib/utils';
 import type { Design, Product } from '@/types/api';
 import { fetchPage, qk, refId } from '@/components/dashboard/lib';
-import { CardGridSkeleton, ConfirmDialog, Pagination } from '@/components/dashboard/ui';
+import { ConfirmDialog, Pagination } from '@/components/dashboard/ui';
 import { designerLink } from '@/components/orders/ReviseArtworkDialog';
 
 export default function DesignsPage() {
@@ -77,17 +77,31 @@ export default function DesignsPage() {
         }
       />
       {q.isLoading ? (
-        <CardGridSkeleton count={6} className="lg:grid-cols-4" />
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" aria-busy="true" aria-label="Loading designs">
+          {Array.from({ length: 8 }).map((_, i) => (
+            <Card key={i} className="overflow-hidden">
+              <Skeleton className="aspect-[4/3] rounded-none" />
+              <div className="space-y-2 p-4">
+                <Skeleton className="h-4 w-3/5" />
+                <Skeleton className="h-3 w-2/5" />
+                <Skeleton className="h-3 w-4/5" />
+                <Skeleton className="mt-3 h-8 w-full" />
+              </div>
+            </Card>
+          ))}
+        </div>
       ) : q.isError ? (
         <ErrorState message={errorMessage(q.error)} onRetry={() => q.refetch()} />
       ) : !q.data?.data.length ? (
         <EmptyState
           icon={<Palette className="h-5 w-5" />}
           title="No saved designs yet"
-          description="Pick a product and choose “Design online” to create artwork in your browser. Saved designs show up here."
+          description="Pick a product and choose “Design online” to create artwork in your browser. Saved designs show up here, ready to edit or reorder."
           action={
-            <Button asChild variant="outline">
-              <Link to="/products">Browse products</Link>
+            <Button asChild>
+              <Link to="/products">
+                <PenTool /> Start designing
+              </Link>
             </Button>
           }
         />
@@ -99,13 +113,13 @@ export default function DesignsPage() {
               const href = product ? designerLink(product.slug, { designId: d._id, widthMm: d.widthMm, heightMm: d.heightMm }) : undefined;
               return (
                 <Card key={d._id} className="group flex flex-col overflow-hidden">
-                  <button onClick={() => openPreview(d)} className="relative flex aspect-[4/3] items-center justify-center bg-paper-200 grid-paper" aria-label={`Preview ${d.name}`}>
+                  <button onClick={() => openPreview(d)} className="relative flex aspect-[4/3] items-center justify-center overflow-hidden border-b bg-paper-200 grid-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring" aria-label={`Preview ${d.name}`}>
                     {d.thumbnailUrl ? (
                       <img src={d.thumbnailUrl} alt="" className="max-h-full max-w-full object-contain p-3 transition-transform group-hover:scale-[1.02]" loading="lazy" />
                     ) : (
                       <span className="flex flex-col items-center gap-1 text-ink-300">
                         <Palette className="h-6 w-6" />
-                        <span className="font-mono text-[10px] uppercase">Click to render preview</span>
+                        <span className="font-mono text-[10px] uppercase">Tap to render preview</span>
                       </span>
                     )}
                     <span className="absolute right-2 top-2 rounded bg-ink/80 px-1.5 py-0.5 font-mono text-[10px] text-paper">v{d.version}</span>
@@ -143,13 +157,13 @@ export default function DesignsPage() {
                     <div className="font-mono text-[10px] text-muted-foreground">Updated {formatDate(d.updatedAt)}</div>
                     <div className="mt-auto pt-3">
                       {href ? (
-                        <Button asChild size="sm" className="w-full">
+                        <Button asChild variant="outline" size="sm" className="w-full group-hover:border-ink-300">
                           <Link to={href}>
                             <PenTool /> Open in designer
                           </Link>
                         </Button>
                       ) : (
-                        <Button size="sm" className="w-full" disabled>
+                        <Button variant="outline" size="sm" className="w-full" disabled>
                           Open in designer
                         </Button>
                       )}
@@ -183,7 +197,14 @@ export default function DesignsPage() {
             </DialogDescription>
           </DialogHeader>
           <div className="flex min-h-[260px] items-center justify-center rounded-lg bg-paper-200 p-4 grid-paper">
-            {preview?.url ? <img src={preview.url} alt={`Preview of ${preview.design.name}`} className="max-h-[65vh] max-w-full rounded shadow-lift" /> : <Skeleton className="h-64 w-full max-w-md" />}
+            {preview?.url ? (
+              <img src={preview.url} alt={`Preview of ${preview.design.name}`} className="max-h-[65vh] max-w-full rounded shadow-lift" />
+            ) : (
+              <div className="flex w-full max-w-md flex-col items-center gap-2" aria-busy="true">
+                <Skeleton className="aspect-[4/3] w-full" />
+                <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Rendering preview…</span>
+              </div>
+            )}
           </div>
         </DialogContent>
       </Dialog>

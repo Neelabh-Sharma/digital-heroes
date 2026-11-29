@@ -2,13 +2,13 @@
  * Edit a product: copy, pricing (entered in rupees, stored in paise), dimensions, quantity, print settings,
  * materials/finishes assignment and configurable attributes. PATCH /products/:id.
  */
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, type MouseEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useForm, type UseFormRegister } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ExternalLink, Save } from 'lucide-react';
+import { ArrowLeft, ExternalLink } from 'lucide-react';
 import { toast } from 'sonner';
 import { ErrorState, PageHeader } from '@/components/common/PageHeader';
 import { Button } from '@/components/ui/button';
@@ -20,6 +20,17 @@ import type { Material, Product } from '@/types/api';
 import { fetchPage, qk, refId, toRupees } from '@/components/dashboard/lib';
 import { NativeSelect, Panel } from '@/components/dashboard/ui';
 import { AttributesEditor } from '@/components/admin/AttributesEditor';
+import { SaveBar, countErrors, focusFirstInvalid, useUnsavedChangesGuard } from '@/components/admin/adminUi';
+
+const SECTIONS = [
+  { id: 'details', label: 'Details' },
+  { id: 'pricing', label: 'Pricing' },
+  { id: 'quantity', label: 'Quantity' },
+  { id: 'dimensions', label: 'Dimensions' },
+  { id: 'print', label: 'Print settings' },
+  { id: 'materials', label: 'Materials' },
+  { id: 'options', label: 'Options' },
+];
 
 const FONTS = ['Inter', 'Space Grotesk', 'Oswald', 'Roboto Slab', 'Bebas Neue', 'Playfair Display', 'JetBrains Mono'];
 const num = (min = 0) => z.number({ invalid_type_error: 'Required' }).min(min);
@@ -91,13 +102,15 @@ function toForm(p: Product): FormValues {
 export default function AdminProductEditPage() {
   const { productId = '' } = useParams();
   const qc = useQueryClient();
-  const products = useQuery({ queryKey: [...qk.products, 'admin-all'], queryFn: () => fetchPage<Product>('/products/admin/all', { status: 'all', limit: 200 }) });
+  const products = useQuery({ queryKey: [...qk.products, 'admin-all'], queryFn: () => fetchPage<Product>('/products/admin/all', { status: 'all', limit: 100 }) });
   const product = products.data?.data.find((p) => p._id === productId);
   const materials = useQuery({ queryKey: [...qk.products, 'materials'], queryFn: () => get<Material[]>('/products/materials') });
 
   const form = useForm<FormValues>({ resolver: zodResolver(schema) });
   const { register, handleSubmit, formState, reset, watch, setValue } = form;
   const errors = formState.errors;
+  const errorCount = countErrors(errors);
+  useUnsavedChangesGuard(formState.isDirty);
   useEffect(() => {
     if (product) reset(toForm(product));
   }, [product, reset]);
@@ -117,8 +130,9 @@ export default function AdminProductEditPage() {
         },
         dimensions: { ...product?.dimensions, ...v.dimensions },
       }),
-    onSuccess: () => {
-      toast.success('Product saved', { description: 'New quotes use the updated values. Existing orders keep their prices.' });
+    onSuccess: (_r, v) => {
+      toast.success(`${v.name} saved`, { description: 'New quotes use the updated values. Existing orders keep their prices.' });
+      reset(v); // clear dirty state immediately; the refetch below re-syncs server-normalised values
       qc.invalidateQueries({ queryKey: qk.products });
     },
     onError: (e) => toast.error(errorMessage(e, 'Could not save product')),
@@ -127,9 +141,27 @@ export default function AdminProductEditPage() {
   const substrates = useMemo(() => (materials.data ?? []).filter((m) => m.kind === 'substrate'), [materials.data]);
   const finishList = useMemo(() => (materials.data ?? []).filter((m) => m.kind === 'finish'), [materials.data]);
 
-  if (products.isLoading) return <Skeleton className="h-[600px] rounded-xl" />;
+  if (products.isLoading)
+    return (
+      <div className="space-y-6" aria-busy="true">
+        <Skeleton className="h-4 w-24" />
+        <Skeleton className="h-12 w-72" />
+        <div className="grid gap-6 xl:grid-cols-2">
+          <Skeleton className="h-[420px] rounded-xl" />
+          <Skeleton className="h-[420px] rounded-xl" />
+        </div>
+      </div>
+    );
   if (products.isError) return <ErrorState message={errorMessage(products.error)} onRetry={() => products.refetch()} />;
-  if (!product) return <ErrorState message="Product not found" />;
+  if (!product)
+    return (
+      <div className="space-y-4">
+        <Link to="/admin/products" className="inline-flex items-center gap-1.5 text-sm font-medium text-ink-600 hover:text-ink">
+          <ArrowLeft className="h-4 w-4" /> Products
+        </Link>
+        <ErrorState message="This product no longer exists or the link is wrong." />
+      </div>
+    );
 
   const toggleIn = (field: 'materials' | 'finishes' | 'print.allowedFonts', id: string, on: boolean) => {
     const cur = (watch(field) as string[]) ?? [];
@@ -153,18 +185,41 @@ export default function AdminProductEditPage() {
           </Button>
         }
       />
-      <form onSubmit={handleSubmit((v) => save.mutate(v))} className="space-y-6">
+      <nav aria-label="Jump to section" className="sticky top-14 z-20 -mx-4 mb-6 overflow-x-auto border-b bg-background/95 px-4 py-2 backdrop-blur sm:mx-0 sm:rounded-xl sm:border sm:bg-card/95 sm:px-2 sm:shadow-card">
+        <ul className="flex gap-1">
+          {SECTIONS.map((sec) => (
+            <li key={sec.id}>
+              <a href={`#${sec.id}`} onClick={(e) => jumpTo(e, sec.id)} className="block whitespace-nowrap rounded-md px-2.5 py-1.5 font-mono text-[11px] uppercase tracking-wider text-ink-600 transition-colors hover:bg-muted hover:text-ink">
+                {sec.label}
+                {sectionErrors(sec.id, errors) > 0 && <span className="ml-1 inline-block h-1.5 w-1.5 -translate-y-0.5 rounded-full bg-destructive" aria-label="has errors" />}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </nav>
+      <form
+        onSubmit={handleSubmit(
+          (v) => save.mutate(v),
+          (errs) => {
+            const n = countErrors(errs);
+            toast.error(`Fix ${n} field${n === 1 ? '' : 's'} before saving`, { description: 'Invalid fields are outlined in red.' });
+            focusFirstInvalid();
+          },
+        )}
+        className="space-y-6"
+        noValidate
+      >
         <div className="grid gap-6 xl:grid-cols-2">
-          <Panel title="Details">
+          <section id="details" className="scroll-mt-32"><Panel title="Details" eyebrow="Storefront copy">
             <div className="grid gap-4">
               <Field label="Name" htmlFor="name" error={errors.name?.message}>
-                <Input id="name" {...register('name')} />
+                <Input id="name" aria-invalid={!!errors.name} {...register('name')} />
               </Field>
               <Field label="Summary" htmlFor="summary" error={errors.summary?.message}>
-                <Input id="summary" {...register('summary')} />
+                <Input id="summary" aria-invalid={!!errors.summary} {...register('summary')} />
               </Field>
               <Field label="Description" htmlFor="description" error={errors.description?.message}>
-                <Textarea id="description" rows={5} {...register('description')} />
+                <Textarea id="description" rows={5} aria-invalid={!!errors.description} {...register('description')} />
               </Field>
               <Field label="Highlights (one per line)" htmlFor="highlights">
                 <Textarea id="highlights" rows={3} {...register('highlights')} />
@@ -174,7 +229,7 @@ export default function AdminProductEditPage() {
                   <Input id="tags" {...register('tags')} />
                 </Field>
                 <Field label="Lead time (days)" htmlFor="leadTimeDays" error={errors.leadTimeDays?.message}>
-                  <Input id="leadTimeDays" type="number" {...register('leadTimeDays', { valueAsNumber: true })} />
+                  <Input id="leadTimeDays" type="number" inputMode="numeric" min={0} aria-invalid={!!errors.leadTimeDays} {...register('leadTimeDays', { valueAsNumber: true })} />
                 </Field>
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
@@ -186,10 +241,10 @@ export default function AdminProductEditPage() {
                 ))}
               </div>
             </div>
-          </Panel>
+          </Panel></section>
 
           <div className="space-y-6">
-            <Panel title="Pricing" eyebrow="Rupees (₹) · stored as paise, ex tax">
+            <section id="pricing" className="scroll-mt-32"><Panel title="Pricing" eyebrow="Rupees (₹) · stored as paise, ex tax">
               <div className="grid gap-4 sm:grid-cols-2">
                 <NumField label="Base price per unit (₹)" name="pricing.baseUnitPrice" register={register} error={errors.pricing?.baseUnitPrice?.message} step="0.01" />
                 <NumField label="Rate per cm² (₹)" name="pricing.ratePerSqCm" register={register} error={errors.pricing?.ratePerSqCm?.message} step="0.0001" />
@@ -197,20 +252,20 @@ export default function AdminProductEditPage() {
                 <NumField label="Minimum unit price (₹)" name="pricing.minUnitPrice" register={register} error={errors.pricing?.minUnitPrice?.message} step="0.01" />
               </div>
               <p className="mt-3 text-xs text-muted-foreground">Unit price = max(min, base + area × rate) × material/finish multipliers + options. Volume discounts & tax are configured under Pricing rules.</p>
-            </Panel>
-            <Panel title="Quantity">
+            </Panel></section>
+            <section id="quantity" className="scroll-mt-32"><Panel title="Quantity" eyebrow="Per order">
               <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
                 <NumField label="Min" name="quantity.min" register={register} error={errors.quantity?.min?.message} />
                 <NumField label="Max" name="quantity.max" register={register} error={errors.quantity?.max?.message} />
                 <NumField label="Step" name="quantity.step" register={register} error={errors.quantity?.step?.message} />
                 <NumField label="Default" name="quantity.default" register={register} error={errors.quantity?.default?.message} />
               </div>
-            </Panel>
+            </Panel></section>
           </div>
         </div>
 
         <div className="grid gap-6 xl:grid-cols-2">
-          <Panel title="Dimensions" eyebrow="Millimetres">
+          <section id="dimensions" className="scroll-mt-32"><Panel title="Dimensions" eyebrow="Millimetres">
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
               <NumField label="Min width" name="dimensions.minWidthMm" register={register} error={errors.dimensions?.minWidthMm?.message} step="0.1" />
               <NumField label="Max width" name="dimensions.maxWidthMm" register={register} error={errors.dimensions?.maxWidthMm?.message} step="0.1" />
@@ -223,14 +278,19 @@ export default function AdminProductEditPage() {
             {!!product.dimensions?.presets?.length && (
               <p className="mt-3 font-mono text-[11px] text-muted-foreground">Presets: {product.dimensions.presets.map((p) => `${p.label} ${p.widthMm}×${p.heightMm}`).join(' · ')}</p>
             )}
-          </Panel>
-          <Panel title="Print settings">
+          </Panel></section>
+          <section id="print" className="scroll-mt-32"><Panel title="Print settings" eyebrow="Bleed, safe area, fonts">
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
               <NumField label="Bleed (mm)" name="print.bleedMm" register={register} error={errors.print?.bleedMm?.message} step="0.1" />
               <NumField label="Safe margin (mm)" name="print.safeMm" register={register} error={errors.print?.safeMm?.message} step="0.1" />
               <NumField label="DPI" name="print.dpi" register={register} error={errors.print?.dpi?.message} />
               <Field label="Shape" htmlFor="shape">
-                <NativeSelect id="shape" {...register('print.shape')}>
+                <NativeSelect
+                  id="shape"
+                  // NativeSelect does not forward refs, so it is controlled here rather than `register`ed.
+                  value={watch('print.shape') ?? 'rect'}
+                  onChange={(e) => setValue('print.shape', e.target.value as FormValues['print']['shape'], { shouldDirty: true, shouldValidate: true })}
+                >
                   <option value="rect">Rectangle</option>
                   <option value="rounded">Rounded</option>
                   <option value="circle">Circle</option>
@@ -252,10 +312,10 @@ export default function AdminProductEditPage() {
                 ))}
               </div>
             </div>
-          </Panel>
+          </Panel></section>
         </div>
 
-        <Panel title="Materials & finishes">
+        <section id="materials" className="scroll-mt-32"><Panel title="Materials & finishes" eyebrow="Substrates & finishes offered">
           {materials.isLoading ? (
             <Skeleton className="h-24" />
           ) : materials.isError ? (
@@ -284,22 +344,16 @@ export default function AdminProductEditPage() {
               ))}
             </div>
           )}
-        </Panel>
+        </Panel></section>
 
-        <div className="sticky bottom-20 z-10 flex justify-end gap-2 rounded-xl border bg-card/95 p-3 shadow-lift backdrop-blur lg:bottom-4">
-          <span className="mr-auto self-center text-xs text-muted-foreground">{formState.isDirty ? 'Unsaved changes' : 'All changes saved'}</span>
-          <Button type="button" variant="outline" disabled={!formState.isDirty} onClick={() => reset(toForm(product))}>
-            Discard
-          </Button>
-          <Button type="submit" loading={save.isPending} disabled={!formState.isDirty}>
-            <Save /> Save product
-          </Button>
-        </div>
+        <SaveBar dirty={formState.isDirty} saving={save.isPending} errorCount={formState.isSubmitted ? errorCount : 0} onDiscard={() => reset(toForm(product))} saveLabel="Save product" />
       </form>
 
-      <Panel title="Configurable options" eyebrow="Attributes" className="mt-6">
-        <AttributesEditor productId={product._id} />
-      </Panel>
+      <section id="options" className="mt-6 scroll-mt-32">
+        <Panel title="Configurable options" eyebrow="Attributes · saved individually">
+          <AttributesEditor productId={product._id} />
+        </Panel>
+      </section>
     </div>
   );
 }
@@ -307,7 +361,25 @@ export default function AdminProductEditPage() {
 function NumField({ label, name, register, error, step = '1' }: { label: string; name: Parameters<UseFormRegister<FormValues>>[0]; register: UseFormRegister<FormValues>; error?: string; step?: string }) {
   return (
     <Field label={label} htmlFor={name} error={error}>
-      <Input id={name} type="number" step={step} {...register(name, { valueAsNumber: true })} aria-invalid={!!error} />
+      <Input id={name} type="number" inputMode="decimal" step={step} {...register(name, { valueAsNumber: true })} aria-invalid={!!error} className={error ? 'border-destructive focus-visible:ring-destructive' : undefined} />
     </Field>
   );
+}
+
+/** Smooth-scroll to a section without changing the URL hash (keeps the router state clean). */
+function jumpTo(e: MouseEvent<HTMLAnchorElement>, id: string) {
+  e.preventDefault();
+  document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+const SECTION_FIELDS: Record<string, string[]> = {
+  details: ['name', 'summary', 'description', 'highlights', 'tags', 'leadTimeDays'],
+  pricing: ['pricing'],
+  quantity: ['quantity'],
+  dimensions: ['dimensions'],
+  print: ['print'],
+  materials: ['materials', 'finishes'],
+};
+function sectionErrors(id: string, errors: Record<string, unknown>) {
+  return (SECTION_FIELDS[id] ?? []).reduce((n, k) => n + countErrors(errors[k]), 0);
 }

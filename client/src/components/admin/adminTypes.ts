@@ -45,7 +45,12 @@ export interface QueueCard {
   createdAt?: string;
   total?: number;
   currency?: string;
-  items: { id: string; lineNumber?: number; productName: string; proofState?: ProofState; locked?: boolean; fileCount?: number }[];
+  /** item totals from the queue endpoint (approved = items with an approved proof) */
+  itemCount?: number;
+  approvedCount?: number;
+  /** every unlocked item has print-ready files */
+  filesReady?: boolean;
+  items: { id: string; lineNumber?: number; productName: string; proofState?: ProofState; locked?: boolean; fileCount?: number; filesGenerated?: boolean }[];
 }
 
 type AnyRec = Record<string, unknown>;
@@ -83,6 +88,9 @@ function toCard(o: AnyRec): QueueCard {
     createdAt: (o.createdAt as string) ?? (o.paidAt as string),
     total: (totals?.total as number) ?? (o.total as number),
     currency: o.currency as string,
+    itemCount: (o.itemCount as number | undefined) ?? (items.length || undefined),
+    approvedCount: (o.approvedCount as number | undefined) ?? (items.length ? items.filter((i) => i.proofState === 'approved' || i.approved === true).length : undefined),
+    filesReady: o.filesReady as boolean | undefined,
     items: items.map((i) => ({
       id: String(i.orderItemId ?? i._id ?? ''),
       lineNumber: i.lineNumber as number,
@@ -90,6 +98,7 @@ function toCard(o: AnyRec): QueueCard {
       proofState: i.proofState as ProofState,
       locked: i.locked as boolean | undefined,
       fileCount: (i.fileCount as number) ?? (Array.isArray(i.files) ? i.files.length : undefined),
+      filesGenerated: i.filesGenerated as boolean | undefined,
     })),
   };
 }

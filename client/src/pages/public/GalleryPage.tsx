@@ -38,7 +38,7 @@ export default function GalleryPage() {
                 aria-pressed={filter === d.slug}
                 onClick={() => setFilter(d.slug)}
                 className={cn(
-                  'shrink-0 rounded-full border px-3.5 py-1.5 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  'inline-flex h-10 shrink-0 items-center rounded-full border px-4 text-sm font-medium transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:h-9 sm:px-3.5',
                   filter === d.slug ? 'border-ink bg-ink text-paper' : 'border-ink/15 bg-card text-ink-600 hover:border-ink/40',
                 )}
               >
@@ -56,11 +56,26 @@ export default function GalleryPage() {
         ) : isLoading ? (
           <div className="grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-3">
             {Array.from({ length: 6 }, (_, i) => (
-              <Skeleton key={i} className="aspect-[4/3] rounded-xl" />
+              <div key={i} className="overflow-hidden rounded-xl border border-ink/10 bg-card" aria-hidden>
+                <Skeleton className="aspect-[4/3] rounded-none" />
+                <div className="space-y-1.5 p-3 sm:p-4">
+                  <Skeleton className="h-2.5 w-20" />
+                  <Skeleton className="h-4 w-3/4" />
+                  <Skeleton className="h-3 w-1/2" />
+                </div>
+              </div>
             ))}
           </div>
         ) : items.length === 0 ? (
-          <EmptyState title="Nothing here yet" description="No gallery items for this division." />
+          <EmptyState
+            title="Nothing here yet"
+            description="We haven’t photographed work from this division yet."
+            action={
+              <Button variant="outline" onClick={() => setFilter(undefined)}>
+                Show all work
+              </Button>
+            }
+          />
         ) : (
           <ul className="grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-3">
             {items.map((g, i) => (

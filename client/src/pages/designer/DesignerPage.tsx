@@ -1,9 +1,9 @@
 /**
  * Full-screen web-to-print designer: /designer/:productSlug (deep link params in the query).
- * Desktop: insert/layers/data panel | canvas | properties/order panel.
- * Mobile (<1024px): canvas + bottom action bar opening bottom-sheet panels.
+ * Desktop: insert/layers/data panel | canvas | properties/order panel (both collapsible).
+ * Mobile / tablet (<1024px): canvas + bottom action bar opening bottom-sheet panels.
  */
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Database, Layers, Plus, ShoppingCart, SlidersHorizontal, Receipt } from 'lucide-react';
 import { useDesigner } from '@/hooks/useDesignerStore';
@@ -11,7 +11,6 @@ import { useDesignerSession } from '@/hooks/useDesignerSession';
 import { useDesignerKeyboard } from '@/hooks/useDesignerKeyboard';
 import { useDesignerFonts } from '@/hooks/useDesignerAssets';
 import { errorMessage } from '@/services/api';
-import { PageLoader } from '@/components/common/PageLoader';
 import { ErrorState, Logo } from '@/components/common/PageHeader';
 import { Button } from '@/components/ui/button';
 import { DesignCanvas } from '@/components/designer/DesignCanvas';
@@ -22,12 +21,25 @@ import { PropertiesPanel } from '@/components/designer/PropertiesPanel';
 import { OrderPanel } from '@/components/designer/OrderPanel';
 import { MobileSheet } from '@/components/designer/MobileSheet';
 import { LeaveDialog, ProofPreviewDialog, SaveTemplateDialog } from '@/components/designer/DesignerDialogs';
+import { DesignerSkeleton } from '@/components/designer/DesignerSkeleton';
+import { PreflightPopover } from '@/components/designer/DesignerChrome';
+import { constrainElement } from '@/utils/designMath';
 import { VariableDataPanel } from '@/components/csv/VariableDataPanel';
 import { formatMoney, cn } from '@/lib/utils';
 
 type LeftTab = 'insert' | 'layers' | 'data';
 type RightTab = 'properties' | 'order';
 type Sheet = LeftTab | RightTab | null;
+
+const PANELS_KEY = 'dh-designer-panels';
+function readPanels(): { left: boolean; right: boolean } {
+  try {
+    const v = JSON.parse(localStorage.getItem(PANELS_KEY) ?? 'null') as { left?: unknown; right?: unknown } | null;
+    return { left: v?.left !== false, right: v?.right !== false };
+  } catch {
+    return { left: true, right: true };
+  }
+}
 
 function TabBar<T extends string>({ value, onChange, tabs }: { value: T; onChange: (v: T) => void; tabs: { value: T; label: string; badge?: string }[] }) {
   return (
@@ -67,6 +79,14 @@ export default function DesignerPage() {
   const [left, setLeft] = useState<LeftTab>('insert');
   const [right, setRight] = useState<RightTab>('properties');
   const [sheet, setSheet] = useState<Sheet>(null);
+  const [panels, setPanels] = useState(readPanels);
+  useEffect(() => {
+    try {
+      localStorage.setItem(PANELS_KEY, JSON.stringify(panels));
+    } catch {
+      /* per-device convenience only */
+    }
+  }, [panels]);
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [tplOpen, setTplOpen] = useState(false);
 
@@ -78,6 +98,7 @@ export default function DesignerPage() {
     (id: string) => {
       select(id);
       setRight('properties');
+      setPanels((p) => (p.right ? p : { ...p, right: true }));
       if (window.matchMedia('(max-width: 1023px)').matches) setSheet('properties');
       // let the panel mount before focusing
       setTimeout(requestTextFocus, 30);
@@ -99,7 +120,7 @@ export default function DesignerPage() {
         </Button>
       </div>
     );
-  if (!session.initialised || !session.detail || !ctx || !session.config) return <PageLoader label="Preparing designer" />;
+  if (!session.initialised || !session.detail || !ctx || !session.config) return <DesignerSkeleton />;
 
   const { detail, config } = session;
   const product = detail.product;
@@ -120,6 +141,13 @@ export default function DesignerPage() {
   const quoteError = session.quoteQ.error ? errorMessage(session.quoteQ.error, 'Could not price this configuration') : undefined;
   const csvRows = session.attachedJobId && session.csvJob?._id === session.attachedJobId ? session.csvJob.stats.valid : null;
   const blockReason = session.errorCount ? `Resolve ${session.errorCount} print-area error${session.errorCount > 1 ? 's' : ''} first` : undefined;
+
+  const fixAll = session.errorCount
+    ? () => {
+        const st = useDesigner.getState();
+        if (st.ctx) st.replaceElements(st.elements.map((e) => constrainElement(e, st.ctx!)));
+      }
+    : undefined;
 
   const leftTabs: { value: LeftTab; label: string; badge?: string }[] = [
     { value: 'insert', label: 'Insert' },
@@ -143,8 +171,10 @@ export default function DesignerPage() {
   const props = (
     <PropertiesPanel product={product} assets={session.assets} issues={session.issues} tokens={vdp ? session.tokens : undefined} fontsTick={fontsTick} onResizeDocument={session.resizeDocument} />
   );
-  const order = (
+  const order = (cta = true) => (
     <OrderPanel
+      showCta={cta}
+      onPreview={() => void session.renderPreview()}
       detail={detail}
       config={config}
       onConfig={session.setConfig}
@@ -160,7 +190,21 @@ export default function DesignerPage() {
   );
 
   const sheetTitle: Record<Exclude<Sheet, null>, string> = { insert: 'Insert', layers: 'Layers', data: 'Variable data', properties: selectedId ? 'Edit element' : 'Document', order: 'Order & price' };
-  const sheetContent: Record<Exclude<Sheet, null>, JSX.Element | null> = { insert, layers, data, properties: props, order };
+  const sheetContent: Record<Exclude<Sheet, null>, JSX.Element | null> = { insert, layers, data, properties: props, order: order(false) };
+  const priceText = quote ? formatMoney(quote.total, quote.currency) : quoteError ? 'Unavailable' : '…';
+  const cartBar = (
+    <div className="flex shrink-0 items-center gap-3 border-t bg-paper-50 px-4 py-3">
+      <button type="button" className="min-w-0 flex-1 text-left" onClick={() => (sheet ? setSheet('order') : setRight('order'))}>
+        <p className="eyebrow">
+          {config.quantity} pcs · incl. tax
+        </p>
+        <p className={cn('font-display text-lg font-bold tabular-nums transition-opacity', session.quoteQ.isFetching && 'opacity-60')}>{priceText}</p>
+      </button>
+      <Button onClick={() => void session.addToCart()} loading={session.adding} disabled={!quote || !!blockReason} title={blockReason}>
+        <ShoppingCart /> Add to cart
+      </Button>
+    </div>
+  );
 
   return (
     <div className="fixed inset-0 flex flex-col bg-background">
@@ -177,15 +221,18 @@ export default function DesignerPage() {
         onSaveTemplate={() => setTplOpen(true)}
         errors={session.errorCount}
         warnings={session.warningCount}
-        onShowIssues={() => {
-          select(null);
-          setRight('properties');
-        }}
+        saveStatus={session.saveStatus}
+        issues={session.issues}
+        onFixAll={fixAll}
+        leftOpen={panels.left}
+        rightOpen={panels.right}
+        onToggleLeft={() => setPanels((p) => ({ ...p, left: !p.left }))}
+        onToggleRight={() => setPanels((p) => ({ ...p, right: !p.right }))}
       />
 
       <div className="flex min-h-0 flex-1">
         {/* left panel (desktop) */}
-        <aside className="hidden w-[288px] shrink-0 flex-col border-r bg-card lg:flex">
+        <aside className={cn('hidden w-[288px] shrink-0 flex-col border-r bg-card', panels.left && 'lg:flex')} aria-label="Insert and layers">
           <TabBar value={left} onChange={setLeft} tabs={leftTabs} />
           <div className="min-h-0 flex-1 overflow-y-auto">{left === 'insert' ? insert : left === 'layers' ? layers : data}</div>
         </aside>
@@ -197,10 +244,23 @@ export default function DesignerPage() {
               Variable data · {csvRows ?? 0} rows
             </div>
           )}
+          {/* right panel collapsed: keep price + primary action reachable */}
+          {!panels.right && (
+            <div className="absolute right-3 top-[30px] hidden items-center gap-2 rounded-lg border bg-card/95 p-1 pl-3 shadow-card backdrop-blur lg:flex">
+              <span className={cn('font-display text-sm font-bold tabular-nums', session.quoteQ.isFetching && 'opacity-60')}>{priceText}</span>
+              <Button size="sm" onClick={() => void session.addToCart()} loading={session.adding} disabled={!quote || !!blockReason} title={blockReason}>
+                <ShoppingCart /> Add to cart
+              </Button>
+            </div>
+          )}
+          {/* pre-flight lives in the toolbar on md+; float it over the canvas on phones */}
+          <div className="absolute right-3 top-[30px] md:hidden">
+            <PreflightPopover variant="floating" issues={session.issues} errors={session.errorCount} warnings={session.warningCount} onFixAll={fixAll} />
+          </div>
         </main>
 
         {/* right panel (desktop) */}
-        <aside className="hidden w-[320px] shrink-0 flex-col border-l bg-card lg:flex">
+        <aside className={cn('hidden w-[320px] shrink-0 flex-col border-l bg-card', panels.right && 'lg:flex')} aria-label="Properties and order">
           <TabBar
             value={right}
             onChange={setRight}
@@ -209,49 +269,39 @@ export default function DesignerPage() {
               { value: 'order', label: 'Order & price' },
             ]}
           />
-          <div className="min-h-0 flex-1 overflow-y-auto">{right === 'properties' ? props : order}</div>
-          {right === 'properties' && (
-            <div className="flex shrink-0 items-center gap-3 border-t bg-paper-50 px-4 py-3">
-              <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setRight('order')}>
-                <p className="eyebrow">
-                  {config.quantity} pcs · incl. tax
-                </p>
-                <p className={cn('font-display text-lg font-bold tabular-nums', session.quoteQ.isFetching && 'opacity-60')}>{quote ? formatMoney(quote.total, quote.currency) : quoteError ? 'Unavailable' : '…'}</p>
-              </button>
-              <Button onClick={() => void session.addToCart()} loading={session.adding} disabled={!quote || !!blockReason}>
-                <ShoppingCart /> Add to cart
-              </Button>
-            </div>
-          )}
+          <div className="min-h-0 flex-1 overflow-y-auto">{right === 'properties' ? props : order()}</div>
+          {right === 'properties' && cartBar}
         </aside>
       </div>
 
       {/* mobile action bar */}
-      <nav className="flex shrink-0 items-stretch border-t bg-card pb-[env(safe-area-inset-bottom)] lg:hidden" aria-label="Designer panels">
+      <nav className="relative z-50 flex h-[calc(3.5rem+env(safe-area-inset-bottom))] shrink-0 items-stretch border-t bg-card pb-[env(safe-area-inset-bottom)] lg:hidden" aria-label="Designer panels">
         {(
           [
             { key: 'insert', label: 'Add', icon: <Plus /> },
             { key: 'layers', label: 'Layers', icon: <Layers /> },
             { key: 'properties', label: selectedId ? 'Edit' : 'Document', icon: <SlidersHorizontal />, hot: !!selectedId },
             ...(vdp ? [{ key: 'data', label: 'Data', icon: <Database /> }] : []),
-            { key: 'order', label: quote ? formatMoney(quote.total, quote.currency) : 'Price', icon: <Receipt /> },
+            { key: 'order', label: quote ? formatMoney(quote.total, quote.currency) : 'Price', icon: <Receipt />, hot: true },
           ] as { key: Exclude<Sheet, null>; label: string; icon: JSX.Element; hot?: boolean }[]
         ).map((b) => (
           <button
             key={b.key}
             type="button"
             onClick={() => setSheet((s) => (s === b.key ? null : b.key))}
+            aria-pressed={sheet === b.key}
             className={cn(
-              'flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 py-2 text-[10px] font-medium [&_svg]:h-5 [&_svg]:w-5',
+              'relative flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 py-2 text-[10px] font-medium transition-colors [&_svg]:h-5 [&_svg]:w-5',
               sheet === b.key ? 'text-copper' : b.hot ? 'text-ink' : 'text-ink-400',
             )}
           >
+            {sheet === b.key && <span className="absolute inset-x-3 top-0 h-0.5 rounded-full bg-copper" />}
             {b.icon}
             <span className="max-w-full truncate px-1">{b.label}</span>
           </button>
         ))}
       </nav>
-      <MobileSheet open={!!sheet} title={sheet ? sheetTitle[sheet] : ''} onClose={() => setSheet(null)} tall={sheet === 'data' || sheet === 'order'}>
+      <MobileSheet open={!!sheet} title={sheet ? sheetTitle[sheet] : ''} onClose={() => setSheet(null)} tall={sheet === 'data' || sheet === 'order'} footer={sheet === 'order' ? cartBar : undefined} className="bottom-[calc(3.5rem+env(safe-area-inset-bottom))]">
         {sheet ? sheetContent[sheet] : null}
       </MobileSheet>
 

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { CheckCircle2, Clock, CreditCard, Loader2, XCircle } from 'lucide-react';
+import { motion, useReducedMotion } from 'framer-motion';
+import { Bell, CheckCircle2, Clock, CreditCard, Factory, FileCheck2, Loader2, XCircle } from 'lucide-react';
 import type { CheckoutSession, OrderStatus, PaymentStatus } from '@/types/api';
 import { errorMessage, get, post } from '@/services/api';
 import { useCart } from '@/store/cart';
@@ -74,10 +75,11 @@ export default function CheckoutResultPage() {
   };
 
   const orderLink = `/dashboard/orders/${orderId}`;
+  const reduce = useReducedMotion();
 
   let view: { icon: ReactNode; tone: string; title: string; body: string };
   if (!orderId) view = { icon: <XCircle className="h-7 w-7" />, tone: 'text-destructive', title: 'Missing order reference', body: 'This page needs an order reference from the payment provider. Check your orders in the dashboard.' };
-  else if (paid) view = { icon: <CheckCircle2 className="h-7 w-7" />, tone: 'text-forest', title: 'Payment confirmed', body: 'Thank you - your order is confirmed. We’re preparing proofs now; you’ll be notified when they’re ready to approve.' };
+  else if (paid) view = { icon: <CheckCircle2 className="h-7 w-7" />, tone: 'text-forest', title: 'Payment received - you’re on the press schedule', body: 'Thank you! Your order is confirmed and nothing more is needed right now. Here’s what happens next.' };
   else if (failed) view = { icon: <XCircle className="h-7 w-7" />, tone: 'text-destructive', title: 'Payment failed', body: 'Your card was not charged successfully. You can try again - the order is kept as a quote.' };
   else if (cancelled) view = { icon: <XCircle className="h-7 w-7" />, tone: 'text-amber-700', title: 'Payment cancelled', body: 'No payment was taken. Your order is saved as a quote, so you can pay whenever you’re ready.' };
   else if (status.isError) view = { icon: <XCircle className="h-7 w-7" />, tone: 'text-destructive', title: 'Couldn’t check payment status', body: errorMessage(status.error) };
@@ -89,7 +91,29 @@ export default function CheckoutResultPage() {
       <div className="container flex min-h-[64vh] max-w-2xl flex-col items-center justify-center py-16 text-center">
         <CropFrame className="w-full">
           <div className="rounded-2xl border border-ink/10 bg-card p-6 shadow-lift sm:p-10" aria-live="polite">
-            <div className={`mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-paper-200 ${view.tone}`}>{view.icon}</div>
+            {paid ? (
+              <div className="relative mx-auto h-16 w-16">
+                {!reduce && (
+                  <motion.span
+                    aria-hidden
+                    className="absolute inset-0 rounded-full bg-forest/25"
+                    initial={{ scale: 0.6, opacity: 0.9 }}
+                    animate={{ scale: 1.9, opacity: 0 }}
+                    transition={{ duration: 0.9, ease: 'easeOut', repeat: 1, repeatDelay: 0.25 }}
+                  />
+                )}
+                <motion.div
+                  className="relative flex h-16 w-16 items-center justify-center rounded-full bg-forest text-paper shadow-lift"
+                  initial={reduce ? false : { scale: 0.5, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  transition={{ type: 'spring', stiffness: 420, damping: 18 }}
+                >
+                  <CheckCircle2 className="h-8 w-8" />
+                </motion.div>
+              </div>
+            ) : (
+              <div className={`mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-paper-200 ${view.tone}`}>{view.icon}</div>
+            )}
             <div className="mt-5">
               <SpecLabel k="Order" v={orderId ? `…${orderId.slice(-8)}` : '—'} />
             </div>
@@ -100,12 +124,13 @@ export default function CheckoutResultPage() {
                 <PipelineTracker status={status.data.status} />
               </div>
             )}
+            {paid && <NextSteps />}
             {sessionId && <p className="mt-6 font-mono text-[10px] uppercase tracking-wider text-ink-300">Session {sessionId.slice(0, 14)}…</p>}
             {retryError && <p className="mt-4 text-sm text-destructive">{retryError}</p>}
             <div className="mt-8 flex flex-wrap justify-center gap-3">
               {orderId && (
-                <Button asChild variant={paid ? 'default' : 'outline'}>
-                  <Link to={orderLink}>View order</Link>
+                <Button asChild variant={paid ? 'default' : 'outline'} size={paid ? 'lg' : 'default'}>
+                  <Link to={orderLink}>{paid ? 'Track your order' : 'View order'}</Link>
                 </Button>
               )}
               {orderId && (cancelled || failed) && (
@@ -126,7 +151,7 @@ export default function CheckoutResultPage() {
                 </Button>
               )}
               {paid && (
-                <Button asChild variant="outline">
+                <Button asChild variant="outline" size="lg">
                   <Link to="/products">Keep browsing</Link>
                 </Button>
               )}
@@ -135,5 +160,37 @@ export default function CheckoutResultPage() {
         </CropFrame>
       </div>
     </section>
+  );
+}
+
+/** What happens after payment - sets expectations for the proof-approval gate. */
+function NextSteps() {
+  const steps = [
+    { icon: FileCheck2, title: 'We prepare your proof', body: 'Usually within 1 working day, for every line in the order.' },
+    { icon: Bell, title: 'You review and approve it', body: 'We notify you when it’s ready - approve or request changes from Proofs in your dashboard.', link: { to: '/dashboard/proofs', label: 'Open proofs' } },
+    { icon: Factory, title: 'Production starts', body: 'Only approved artwork goes to press. Track each stage from your order page.' },
+  ];
+  return (
+    <ol className="mx-auto mt-8 max-w-md space-y-3 border-t border-dashed border-ink/15 pt-6 text-left" aria-label="What happens next">
+      {steps.map((s, i) => (
+        <li key={s.title} className="flex gap-3">
+          <span className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-ink text-paper">
+            <s.icon className="h-4 w-4" aria-hidden />
+            <span className="absolute -right-1.5 -top-1.5 rounded bg-copper px-1 font-mono text-[9px] font-semibold text-paper">{`0${i + 1}`}</span>
+          </span>
+          <div className="min-w-0">
+            <p className="font-display text-sm font-semibold text-ink">{s.title}</p>
+            <p className="text-sm text-ink-600">
+              {s.body}{' '}
+              {s.link && (
+                <Link to={s.link.to} className="font-semibold text-copper-700 hover:underline">
+                  {s.link.label}
+                </Link>
+              )}
+            </p>
+          </div>
+        </li>
+      ))}
+    </ol>
   );
 }

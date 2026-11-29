@@ -3,15 +3,20 @@
  *  - veil over the bleed zone outside the cut shape (what gets trimmed off)
  *  - bleed edge (red dashed), trim / cut line (solid ink, honours rounded / circle shapes),
  *    safe margin (green dashed), each with a small mono label
- *  - centre snap lines while dragging
+ *  - copper snap lines (trim / centre / safe / other elements) while dragging
  */
 import { Group, Line, Rect, Shape, Text } from 'react-konva';
 import type Konva from 'konva';
 import { bleedBox, safeBox, type PrintContext } from '@/utils/designMath';
+import type { SnapLines } from '@/utils/designSnap';
 
 const BLEED = '#D64545';
 const TRIM = '#141A26';
 const SAFE = '#1F7A55';
+const SNAP = '#C8642D';
+
+/** Guide colours, shared with the on-canvas legend. */
+export const GUIDE_COLOURS = { bleed: BLEED, trim: TRIM, safe: SAFE, snap: SNAP } as const;
 
 /** Path of the cut shape in mm (rect / rounded / circle-or-ellipse). */
 function cutPath(c: CanvasRenderingContext2D, ctx: PrintContext, inset = 0, reverse = false) {
@@ -47,7 +52,9 @@ function cutPath(c: CanvasRenderingContext2D, ctx: PrintContext, inset = 0, reve
   c.closePath();
 }
 
-export function CanvasGuides({ ctx, scale, snapX, snapY, show }: { ctx: PrintContext; scale: number; snapX: boolean; snapY: boolean; show: boolean }) {
+const isCentre = (v: number, size: number) => Math.abs(v - size / 2) < 1e-4;
+
+export function CanvasGuides({ ctx, scale, snap, show }: { ctx: PrintContext; scale: number; snap: SnapLines; show: boolean }) {
   const b = bleedBox(ctx);
   const s = safeBox(ctx);
   const px = (n: number) => n / scale; // screen px -> mm
@@ -96,8 +103,12 @@ export function CanvasGuides({ ctx, scale, snapX, snapY, show }: { ctx: PrintCon
           {ctx.safeMm > 0 && <Text {...label} x={s.x + px(4)} y={s.y + px(3)} text={`SAFE ${ctx.safeMm}`} fill={SAFE} opacity={0.9} />}
         </>
       )}
-      {snapX && <Line points={[ctx.widthMm / 2, b.y, ctx.widthMm / 2, b.y + b.height]} stroke="#C8642D" strokeWidth={1} strokeScaleEnabled={false} />}
-      {snapY && <Line points={[b.x, ctx.heightMm / 2, b.x + b.width, ctx.heightMm / 2]} stroke="#C8642D" strokeWidth={1} strokeScaleEnabled={false} />}
+      {snap.x.map((x) => (
+        <Line key={`sx${x}`} points={[x, b.y - px(8), x, b.y + b.height + px(8)]} stroke={SNAP} strokeWidth={1} strokeScaleEnabled={false} dash={isCentre(x, ctx.widthMm) ? undefined : [3, 3]} />
+      ))}
+      {snap.y.map((y) => (
+        <Line key={`sy${y}`} points={[b.x - px(8), y, b.x + b.width + px(8), y]} stroke={SNAP} strokeWidth={1} strokeScaleEnabled={false} dash={isCentre(y, ctx.heightMm) ? undefined : [3, 3]} />
+      ))}
     </Group>
   );
 }

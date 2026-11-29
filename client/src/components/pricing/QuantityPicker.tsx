@@ -11,6 +11,8 @@ export interface QuantityPickerProps {
   /** quick-pick chips (filtered to the allowed range) */
   quickPicks?: number[];
   label?: string;
+  /** optional volume tiers: quick picks that unlock a discount show a "−x%" tag */
+  discounts?: { minQty: number; maxQty?: number | null; percent: number }[];
   className?: string;
 }
 
@@ -27,7 +29,8 @@ export function buildQuickPicks(min: number, max: number, step: number, candidat
   return [...set].sort((a, b) => a - b).slice(0, 6);
 }
 
-export function QuantityPicker({ value, onChange, min, max, step = 1, quickPicks = [], label = 'Quantity', className }: QuantityPickerProps) {
+export function QuantityPicker({ value, onChange, min, max, step = 1, quickPicks = [], label = 'Quantity', discounts, className }: QuantityPickerProps) {
+  const pctFor = (q: number) => discounts?.find((t) => q >= t.minQty && (t.maxQty == null || q <= t.maxQty))?.percent ?? 0;
   const id = useId();
   const [draft, setDraft] = useState(String(value));
   useEffect(() => setDraft(String(value)), [value]);
@@ -111,11 +114,16 @@ export function QuantityPicker({ value, onChange, min, max, step = 1, quickPicks
               onClick={() => onChange(q)}
               aria-pressed={q === value}
               className={cn(
-                'rounded-full border px-3 py-1 font-mono text-xs tabular-nums transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                'inline-flex h-9 items-center rounded-full border px-3.5 font-mono text-xs tabular-nums transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:h-8 sm:px-3',
                 q === value ? 'border-ink bg-ink text-paper' : 'border-ink/15 bg-card text-ink-600 hover:border-ink/40',
               )}
             >
               {q.toLocaleString('en-IN')}
+              {pctFor(q) > 0 && (
+                <span className={cn('ml-1.5 rounded px-1 text-[10px] font-semibold', q === value ? 'bg-paper/15 text-paper' : 'bg-forest-100 text-forest')}>
+                  −{pctFor(q)}%
+                </span>
+              )}
             </button>
           ))}
         </div>

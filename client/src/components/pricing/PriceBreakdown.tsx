@@ -2,7 +2,7 @@
  * Server-quote presentation (reusable: product configurator, cart, designer).
  * Renders only what POST /pricing/quote returned - no client-side arithmetic beyond display.
  */
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { Loader2 } from 'lucide-react';
 import type { PriceQuote } from '@/types/api';
 import { cn, formatMoney } from '@/lib/utils';
@@ -20,10 +20,12 @@ export interface PriceBreakdownProps {
 
 /** Animated money value - re-keys on change so the number "ticks" in. */
 export function Money({ value, currency, className }: { value: number; currency?: string; className?: string }) {
+  const reduce = useReducedMotion();
+  if (reduce) return <span className={cn('inline-flex tabular-nums', className)}>{formatMoney(value, currency)}</span>;
   return (
     <span className={cn('relative inline-flex overflow-hidden tabular-nums', className)}>
       <AnimatePresence mode="popLayout" initial={false}>
-        <motion.span key={value} initial={{ y: '60%', opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: '-60%', opacity: 0 }} transition={{ duration: 0.22, ease: 'easeOut' }}>
+        <motion.span key={value} initial={{ y: '45%', opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: '-45%', opacity: 0 }} transition={{ duration: 0.2, ease: 'easeOut' }}>
           {formatMoney(value, currency)}
         </motion.span>
       </AnimatePresence>

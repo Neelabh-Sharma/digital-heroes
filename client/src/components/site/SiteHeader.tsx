@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { ArrowRight, ChevronDown, Menu, ShoppingBag } from 'lucide-react';
 import { Logo } from '@/components/common/PageHeader';
 import { useCart } from '@/store/cart';
@@ -9,15 +9,26 @@ import { AccountMenu } from './AccountMenu';
 import { MobileNav } from './MobileNav';
 import { useNavDivisions } from './useNavDivisions';
 
+/** Nav item with a copper underline that marks the current section (colour is not the only signal). */
 const navLink = ({ isActive }: { isActive: boolean }) =>
-  cn('relative rounded-md px-3 py-2 text-sm font-medium transition-colors hover:text-ink', isActive ? 'text-ink' : 'text-ink-600');
+  cn(
+    'relative rounded-md px-3 py-2 text-sm font-medium transition-colors hover:bg-ink/[0.04] hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+    "after:pointer-events-none after:absolute after:inset-x-3 after:-bottom-[13px] after:h-0.5 after:origin-left after:rounded-full after:bg-copper after:transition-transform after:duration-200 after:content-['']",
+    isActive ? 'text-ink after:scale-x-100' : 'text-ink-600 after:scale-x-0',
+  );
 
 export function CartButton() {
   const count = useCart((s) => s.lines.length);
+  const active = useLocation().pathname === '/cart';
+  const reduce = useReducedMotion();
   return (
     <Link
       to="/cart"
-      className="relative flex h-9 w-9 items-center justify-center rounded-full border border-ink/10 bg-card transition hover:border-ink/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className={cn(
+        'relative flex h-10 w-10 items-center justify-center rounded-full border bg-card transition hover:border-ink/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        active ? 'border-ink/40' : 'border-ink/10',
+      )}
+      aria-current={active ? 'page' : undefined}
       aria-label={count ? `Cart, ${count} item${count === 1 ? '' : 's'}` : 'Cart, empty'}
     >
       <ShoppingBag className="h-4 w-4" />
@@ -25,9 +36,11 @@ export function CartButton() {
         {count > 0 && (
           <motion.span
             key={count}
-            initial={{ scale: 0.4, opacity: 0 }}
+            initial={reduce ? false : { scale: 0.4, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
             exit={{ scale: 0.4, opacity: 0 }}
+            transition={{ type: 'spring', stiffness: 500, damping: 24 }}
+            aria-hidden
             className="absolute -right-1.5 -top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-copper px-1 font-mono text-[10px] font-semibold text-paper ring-2 ring-background"
           >
             {count}
@@ -133,12 +146,13 @@ export function SiteHeader() {
     };
   }, [megaOpen]);
 
-  const productsActive = location.pathname.startsWith('/products') || location.pathname.startsWith('/p/');
+  // /products (exact) is the Catalogue tab; divisions and product pages belong to Products.
+  const productsActive = location.pathname.startsWith('/products/') || location.pathname.startsWith('/p/');
 
   return (
     <header
       ref={headerRef}
-      className={cn('sticky top-0 z-40 border-b transition-colors', scrolled || megaOpen ? 'border-ink/10 bg-paper/90 backdrop-blur-md' : 'border-transparent bg-background')}
+      className={cn('sticky top-0 z-40 border-b transition-[background-color,border-color,box-shadow] duration-200', scrolled || megaOpen ? 'border-ink/10 bg-paper/90 shadow-[0_6px_20px_-14px_rgba(20,26,38,.35)] backdrop-blur-md' : 'border-transparent bg-background')}
       onMouseLeave={() => {
         closeTimer.current = setTimeout(() => setMegaOpen(false), 180);
       }}
@@ -170,7 +184,11 @@ export function SiteHeader() {
           <NavLink to="/gallery" className={navLink} onMouseEnter={() => setMegaOpen(false)}>
             Gallery
           </NavLink>
-          <Link to={{ pathname: '/', hash: '#how-it-works' }} className={navLink({ isActive: false })} onMouseEnter={() => setMegaOpen(false)}>
+          <Link
+            to={{ pathname: '/', hash: '#how-it-works' }}
+            className={navLink({ isActive: location.pathname === '/' && location.hash === '#how-it-works' })}
+            onMouseEnter={() => setMegaOpen(false)}
+          >
             How it works
           </Link>
         </nav>
@@ -183,8 +201,9 @@ export function SiteHeader() {
           <AccountMenu />
           <button
             type="button"
-            className="flex h-9 w-9 items-center justify-center rounded-full border border-ink/10 bg-card lg:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex h-10 w-10 items-center justify-center rounded-full border border-ink/10 bg-card transition hover:border-ink/25 lg:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             aria-label="Open menu"
+            aria-haspopup="dialog"
             aria-expanded={mobileOpen}
             onClick={() => setMobileOpen(true)}
           >

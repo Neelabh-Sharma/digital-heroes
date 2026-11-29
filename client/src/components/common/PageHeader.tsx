@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Inbox } from 'lucide-react';
+import { AlertTriangle, Inbox, RotateCw } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 export function PageHeader({ eyebrow, title, description, actions, className }: { eyebrow?: string; title: string; description?: ReactNode; actions?: ReactNode; className?: string }) {
@@ -28,14 +28,21 @@ export function EmptyState({ icon, title, description, action }: { icon?: ReactN
 
 export function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
-    <div className="rounded-xl border border-red-200 bg-red-50 p-5 text-sm text-red-800">
-      <p className="font-semibold">Could not load this page</p>
-      <p className="mt-1">{message}</p>
-      {onRetry && (
-        <button onClick={onRetry} className="mt-3 font-semibold underline">
-          Try again
-        </button>
-      )}
+    <div role="alert" className="flex gap-3 rounded-xl border border-red-200 bg-red-50 p-5 text-sm text-red-800">
+      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+      <div className="min-w-0">
+        <p className="font-semibold">Could not load this page</p>
+        <p className="mt-1">{message}</p>
+        {onRetry && (
+          <button
+            type="button"
+            onClick={onRetry}
+            className="mt-3 inline-flex h-9 items-center gap-1.5 rounded-lg border border-red-300 bg-card px-3 font-semibold text-red-800 transition hover:bg-red-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <RotateCw className="h-3.5 w-3.5" aria-hidden /> Try again
+          </button>
+        )}
+      </div>
     </div>
   );
 }

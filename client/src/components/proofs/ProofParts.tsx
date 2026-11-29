@@ -85,6 +85,45 @@ export function VersionList({ versions, selectedId, onSelect }: { versions: Proo
   );
 }
 
+/**
+ * Horizontal version switcher shown above the preview: newest first, each chip labelled with
+ * version, "latest" marker, decision and date so versions are easy to tell apart at a glance.
+ */
+export function VersionTabs({ versions, selectedId, onSelect }: { versions: ProofVersion[]; selectedId?: string; onSelect: (id: string) => void }) {
+  if (versions.length < 2) return null;
+  const latestId = versions[0]?._id;
+  return (
+    <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1" role="tablist" aria-label="Proof versions">
+      {versions.map((v) => {
+        const active = v._id === selectedId;
+        const dot = v.status === 'approved' ? 'bg-forest' : v.status === 'changes_requested' ? 'bg-amber-500' : v.status === 'superseded' ? 'bg-ink-300' : 'bg-copper';
+        return (
+          <button
+            key={v._id}
+            role="tab"
+            aria-selected={active}
+            onClick={() => onSelect(v._id)}
+            className={cn(
+              'flex shrink-0 items-center gap-2 rounded-lg border px-3 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              active ? 'border-ink bg-ink text-paper' : 'bg-card text-ink-600 hover:border-ink-300',
+            )}
+          >
+            <span className="font-mono text-xs font-semibold">v{v.version}</span>
+            <span className="flex flex-col leading-tight">
+              <span className="flex items-center gap-1.5 text-[11px] font-medium">
+                <span className={cn('h-1.5 w-1.5 rounded-full', dot)} aria-hidden />
+                {v._id === latestId ? 'Latest · ' : ''}
+                {VERSION_STATUS[v.status]?.label ?? v.status}
+              </span>
+              <span className={cn('font-mono text-[10px]', active ? 'text-ink-300' : 'text-muted-foreground')}>{formatDate(v.createdAt)}</span>
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 /** Comment thread across all versions; new comments attach to the selected version. */
 export function CommentThread({ proofId, comments, version }: { proofId: string; comments: ProofComment[]; version?: ProofVersion }) {
   const qc = useQueryClient();

@@ -8,8 +8,9 @@ import { errorMessage, post } from '@/services/api';
 import { AuthShell, FormError } from '@/components/site/AuthShell';
 import { useDocumentTitle } from '@/components/site/useDocumentTitle';
 import { Button } from '@/components/ui/button';
-import { Field, Input } from '@/components/ui/input';
+import { Field } from '@/components/ui/input';
 import { PasswordRules, passwordSchema } from '@/components/site/PasswordRules';
+import { PasswordInput } from '@/components/site/PasswordInput';
 
 const schema = z
   .object({ password: passwordSchema, confirm: z.string() })
@@ -75,12 +76,12 @@ export default function ResetPasswordPage() {
           )}
           <div className="space-y-1.5">
             <Field label="New password" htmlFor="password" error={errors.password?.message}>
-              <Input id="password" type="password" autoComplete="new-password" aria-invalid={!!errors.password} {...register('password')} />
+              <PasswordInput id="password" autoComplete="new-password" autoFocus aria-invalid={!!errors.password} {...register('password')} />
             </Field>
             <PasswordRules value={watch('password') ?? ''} />
           </div>
           <Field label="Confirm new password" htmlFor="confirm" error={errors.confirm?.message}>
-            <Input id="confirm" type="password" autoComplete="new-password" aria-invalid={!!errors.confirm} {...register('confirm')} />
+            <PasswordInput id="confirm" autoComplete="new-password" aria-invalid={!!errors.confirm} {...register('confirm')} />
           </Field>
           <Button type="submit" size="lg" className="w-full" loading={isSubmitting}>
             Update password

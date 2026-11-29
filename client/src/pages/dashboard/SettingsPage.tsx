@@ -4,7 +4,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useMutation } from '@tanstack/react-query';
-import { KeyRound } from 'lucide-react';
+import { CheckCircle2, Eye, EyeOff, KeyRound } from 'lucide-react';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/common/PageHeader';
 import { Button } from '@/components/ui/button';
@@ -36,7 +36,9 @@ export default function SettingsPage() {
   const setToken = useAuth((s) => s.setToken);
   const [emailPref, setEmailPref] = useState(user?.notificationPrefs?.email ?? true);
 
-  const form = useForm<PwValues>({ resolver: zodResolver(pwSchema), defaultValues: { currentPassword: '', newPassword: '', confirm: '' } });
+  const form = useForm<PwValues>({ resolver: zodResolver(pwSchema), defaultValues: { currentPassword: '', newPassword: '', confirm: '' }, mode: 'onTouched' });
+  const [showPw, setShowPw] = useState(false);
+  const [pwChangedAt, setPwChangedAt] = useState<Date>();
   const errors = form.formState.errors;
 
   const changePw = useMutation({
@@ -45,6 +47,8 @@ export default function SettingsPage() {
       // Other sessions are revoked server-side; keep this one alive with the fresh token.
       if (r?.accessToken) setToken(r.accessToken);
       form.reset();
+      setShowPw(false);
+      setPwChangedAt(new Date());
       toast.success('Password changed', { description: 'Other signed-in devices have been signed out.' });
     },
     onError: (e) => toast.error(errorMessage(e, 'Could not change password')),
@@ -85,17 +89,30 @@ export default function SettingsPage() {
         </Panel>
 
         <Panel title="Change password" eyebrow="Security">
-          <form onSubmit={form.handleSubmit((v) => changePw.mutate(v))} className="grid gap-4 sm:grid-cols-2">
+          <form onSubmit={form.handleSubmit((v) => changePw.mutate(v))} noValidate className="grid gap-4 sm:grid-cols-2">
             <Field label="Current password" htmlFor="currentPassword" error={errors.currentPassword?.message} className="sm:col-span-2">
-              <Input id="currentPassword" type="password" autoComplete="current-password" {...form.register('currentPassword')} aria-invalid={!!errors.currentPassword} />
+              <Input id="currentPassword" type={showPw ? 'text' : 'password'} autoComplete="current-password" {...form.register('currentPassword')} aria-invalid={!!errors.currentPassword} />
             </Field>
             <Field label="New password" htmlFor="newPassword" error={errors.newPassword?.message} hint="8+ characters with a letter and a number">
-              <Input id="newPassword" type="password" autoComplete="new-password" {...form.register('newPassword')} aria-invalid={!!errors.newPassword} />
+              <Input id="newPassword" type={showPw ? 'text' : 'password'} autoComplete="new-password" {...form.register('newPassword')} aria-invalid={!!errors.newPassword} />
             </Field>
             <Field label="Confirm new password" htmlFor="confirm" error={errors.confirm?.message}>
-              <Input id="confirm" type="password" autoComplete="new-password" {...form.register('confirm')} aria-invalid={!!errors.confirm} />
+              <Input id="confirm" type={showPw ? 'text' : 'password'} autoComplete="new-password" {...form.register('confirm')} aria-invalid={!!errors.confirm} />
             </Field>
-            <div className="flex justify-end sm:col-span-2">
+            <div className="flex flex-wrap items-center justify-end gap-3 sm:col-span-2">
+              <button
+                type="button"
+                onClick={() => setShowPw((v) => !v)}
+                className="mr-auto inline-flex items-center gap-1.5 rounded text-xs font-medium text-ink-600 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                aria-pressed={showPw}
+              >
+                {showPw ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />} {showPw ? 'Hide passwords' : 'Show passwords'}
+              </button>
+              {pwChangedAt && !form.formState.isDirty && (
+                <span className="inline-flex items-center gap-1 text-xs text-forest" aria-live="polite">
+                  <CheckCircle2 className="h-3.5 w-3.5" /> Password updated
+                </span>
+              )}
               <Button type="submit" loading={changePw.isPending}>
                 <KeyRound /> Update password
               </Button>

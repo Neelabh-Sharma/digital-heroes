@@ -126,7 +126,7 @@ export function SizePicker({ dimensions: d, width, height, onChange, className }
                 disabled={active || !rotatable}
                 onClick={() => onChange(height, width)}
                 className={cn(
-                  'flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium capitalize transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+                  'flex h-9 items-center gap-1.5 px-3 text-xs font-medium capitalize transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
                   active ? 'bg-ink text-paper' : 'bg-card text-ink-600 hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50',
                 )}
               >

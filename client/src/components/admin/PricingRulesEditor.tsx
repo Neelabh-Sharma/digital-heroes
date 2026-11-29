@@ -10,6 +10,7 @@ import { Badge, Skeleton } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input, Label } from '@/components/ui/input';
 import { Switch } from '@/components/ui/misc';
+import { cn } from '@/lib/utils';
 import { errorMessage, get, patch, post } from '@/services/api';
 import { qk } from '@/components/dashboard/lib';
 import { Panel } from '@/components/dashboard/ui';
@@ -24,18 +25,30 @@ const DEFAULT_TIERS: Tier[] = [
   { minQty: 500, percent: 20 },
 ];
 
-function validateTiers(tiers: Tier[]): string | null {
-  if (!tiers.length) return 'Add at least one tier';
+function tierProblem(tiers: Tier[]): { index: number; field: 'minQty' | 'maxQty' | 'percent'; message: string } | null {
   for (let i = 0; i < tiers.length; i++) {
     const t = tiers[i];
-    if (!(t.minQty >= 1)) return `Tier ${i + 1}: minimum quantity must be at least 1`;
-    if (t.maxQty != null && t.maxQty < t.minQty) return `Tier ${i + 1}: max must be ≥ min`;
-    if (t.maxQty == null && i < tiers.length - 1) return `Tier ${i + 1}: only the last tier can be open-ended`;
-    if (!(t.percent >= 0 && t.percent <= 90)) return `Tier ${i + 1}: discount must be 0-90%`;
-    if (i > 0 && t.minQty <= tiers[i - 1].minQty) return `Tier ${i + 1}: minimum quantities must increase`;
-    if (i > 0 && tiers[i - 1].maxQty != null && t.minQty <= (tiers[i - 1].maxQty as number)) return `Tier ${i + 1} overlaps tier ${i}`;
+    if (!(t.minQty >= 1)) return { index: i, field: 'minQty', message: `Tier ${i + 1}: minimum quantity must be at least 1` };
+    if (t.maxQty != null && t.maxQty < t.minQty) return { index: i, field: 'maxQty', message: `Tier ${i + 1}: max must be ≥ min` };
+    if (t.maxQty == null && i < tiers.length - 1) return { index: i, field: 'maxQty', message: `Tier ${i + 1}: only the last tier can be open-ended` };
+    if (!(t.percent >= 0 && t.percent <= 90)) return { index: i, field: 'percent', message: `Tier ${i + 1}: discount must be 0-90%` };
+    if (i > 0 && t.minQty <= tiers[i - 1].minQty) return { index: i, field: 'minQty', message: `Tier ${i + 1}: minimum quantities must increase` };
+    if (i > 0 && tiers[i - 1].maxQty != null && t.minQty <= (tiers[i - 1].maxQty as number)) return { index: i, field: 'minQty', message: `Tier ${i + 1} overlaps tier ${i}` };
   }
   return null;
+}
+
+function validateTiers(tiers: Tier[]): string | null {
+  if (!tiers.length) return 'Add at least one tier';
+  return tierProblem(tiers)?.message ?? null;
+}
+
+function UnsavedBadge() {
+  return (
+    <Badge variant="copper">
+      <span className="h-1.5 w-1.5 rounded-full bg-copper" aria-hidden /> Unsaved
+    </Badge>
+  );
 }
 
 export function PricingRulesEditor() {
@@ -127,6 +140,15 @@ function DiscountRuleCard({ rule, onSaved }: { rule: PricingRuleDoc; onSaved: ()
     setPriority(rule.priority ?? 0);
   }, [rule]);
   const error = validateTiers(tiers);
+  const problem = tierProblem(tiers);
+  const dirty = name !== rule.name || active !== rule.isActive || priority !== (rule.priority ?? 0) || JSON.stringify(tiers) !== JSON.stringify(rule.tiers ?? []);
+  const discard = () => {
+    setName(rule.name);
+    setTiers(rule.tiers ?? []);
+    setActive(rule.isActive);
+    setPriority(rule.priority ?? 0);
+  };
+  const bad = (i: number, f: 'minQty' | 'maxQty' | 'percent') => problem?.index === i && problem.field === f;
   const save = useMutation({
     mutationFn: () => patch(`/pricing/rules/${rule._id}`, { name, tiers: tiers.map((t) => ({ ...t, maxQty: t.maxQty || undefined })), isActive: active, priority }),
     onSuccess: () => {
@@ -138,13 +160,15 @@ function DiscountRuleCard({ rule, onSaved }: { rule: PricingRuleDoc; onSaved: ()
   const setTier = (i: number, p: Partial<Tier>) => setTiers((ts) => ts.map((t, j) => (j === i ? { ...t, ...p } : t)));
 
   return (
-    <div className="rounded-lg border">
+    <div className={cn('rounded-lg border transition-colors', dirty && 'border-copper/50')}>
       <div className="flex flex-wrap items-center gap-3 border-b bg-paper-50 px-3 py-2.5">
         <Input value={name} onChange={(e) => setName(e.target.value)} className="h-8 max-w-xs" aria-label="Rule name" />
         <Badge variant="outline">{scopeLabel(rule)}</Badge>
+        {!active && <Badge variant="muted">Inactive</Badge>}
+        {dirty && <UnsavedBadge />}
         <label className="ml-auto flex items-center gap-2 text-xs">
           Priority
-          <Input type="number" value={priority} onChange={(e) => setPriority(Number(e.target.value))} className="h-8 w-16" />
+          <Input type="number" inputMode="numeric" value={priority} onChange={(e) => setPriority(Number(e.target.value))} className="h-8 w-16" aria-label="Rule priority" />
         </label>
         <label className="flex items-center gap-2 text-xs">
           <Switch checked={active} onCheckedChange={setActive} aria-label="Rule active" /> Active
@@ -164,13 +188,13 @@ function DiscountRuleCard({ rule, onSaved }: { rule: PricingRuleDoc; onSaved: ()
             {tiers.map((t, i) => (
               <tr key={i}>
                 <td className="py-1 pr-2">
-                  <Input type="number" min={1} value={t.minQty} onChange={(e) => setTier(i, { minQty: Number(e.target.value) })} className="h-8" aria-label={`Tier ${i + 1} min`} />
+                  <Input type="number" inputMode="numeric" min={1} value={t.minQty} onChange={(e) => setTier(i, { minQty: Number(e.target.value) })} className="h-8" aria-label={`Tier ${i + 1} min`} aria-invalid={bad(i, 'minQty')} />
                 </td>
                 <td className="py-1 pr-2">
-                  <Input type="number" min={1} value={t.maxQty ?? ''} onChange={(e) => setTier(i, { maxQty: e.target.value === '' ? undefined : Number(e.target.value) })} className="h-8" aria-label={`Tier ${i + 1} max`} />
+                  <Input type="number" inputMode="numeric" min={1} value={t.maxQty ?? ''} placeholder="no limit" onChange={(e) => setTier(i, { maxQty: e.target.value === '' ? undefined : Number(e.target.value) })} className="h-8" aria-label={`Tier ${i + 1} max`} aria-invalid={bad(i, 'maxQty')} />
                 </td>
                 <td className="py-1 pr-2">
-                  <Input type="number" min={0} max={90} step={0.5} value={t.percent} onChange={(e) => setTier(i, { percent: Number(e.target.value) })} className="h-8" aria-label={`Tier ${i + 1} percent`} />
+                  <Input type="number" inputMode="decimal" min={0} max={90} step={0.5} value={t.percent} onChange={(e) => setTier(i, { percent: Number(e.target.value) })} className="h-8" aria-label={`Tier ${i + 1} percent`} aria-invalid={bad(i, 'percent')} />
                 </td>
                 <td className="py-1 text-right">
                   <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => setTiers((ts) => ts.filter((_, j) => j !== i))} aria-label={`Remove tier ${i + 1}`}>
@@ -195,10 +219,23 @@ function DiscountRuleCard({ rule, onSaved }: { rule: PricingRuleDoc; onSaved: ()
           >
             <Plus /> Add tier
           </Button>
-          {error && <span className="text-xs text-red-700">{error}</span>}
-          <Button size="sm" className="ml-auto" disabled={!!error} loading={save.isPending} onClick={() => save.mutate()}>
-            <Save /> Save tiers
-          </Button>
+          {error ? (
+            <span className="text-xs text-destructive" role="alert">
+              {error}
+            </span>
+          ) : dirty ? (
+            <span className="text-xs text-muted-foreground">Unsaved changes</span>
+          ) : null}
+          <span className="ml-auto flex gap-2">
+            {dirty && (
+              <Button size="sm" variant="ghost" onClick={discard} disabled={save.isPending}>
+                Discard
+              </Button>
+            )}
+            <Button size="sm" disabled={!!error || !dirty} loading={save.isPending} onClick={() => save.mutate()}>
+              <Save /> Save tiers
+            </Button>
+          </span>
         </div>
       </div>
     </div>
@@ -215,32 +252,36 @@ function TaxRuleCard({ rule, onSaved }: { rule: PricingRuleDoc; onSaved: () => v
     setActive(rule.isActive);
   }, [rule]);
   const valid = pct >= 0 && pct <= 100 && label.trim().length > 0;
+  const savedPct = Math.round((rule.taxRate ?? 0) * 10000) / 100;
+  const dirty = label !== (rule.taxLabel ?? 'GST') || pct !== savedPct || active !== rule.isActive;
   const save = useMutation({
     mutationFn: () => patch(`/pricing/rules/${rule._id}`, { taxLabel: label.trim(), taxRate: Math.round(pct * 100) / 10000, isActive: active }),
     onSuccess: () => {
-      toast.success('Tax rule saved');
+      toast.success(`${label.trim()} ${pct}% saved`, { description: 'New quotes use this tax rate.' });
       onSaved();
     },
     onError: (e) => toast.error(errorMessage(e, 'Could not save tax rule')),
   });
   return (
-    <div className="grid gap-3 rounded-lg border p-3 sm:grid-cols-[1fr_1fr_auto_auto] sm:items-end">
+    <div className={cn('grid gap-3 rounded-lg border p-3 transition-colors sm:grid-cols-[1fr_1fr_auto_auto] sm:items-end', dirty && 'border-copper/50')}>
       <div className="space-y-1.5">
-        <Label>Label</Label>
-        <Input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={20} />
+        <Label htmlFor={`tax-label-${rule._id}`}>Label</Label>
+        <Input id={`tax-label-${rule._id}`} value={label} onChange={(e) => setLabel(e.target.value)} maxLength={20} aria-invalid={!label.trim()} />
       </div>
       <div className="space-y-1.5">
-        <Label>Rate %</Label>
-        <Input type="number" min={0} max={100} step={0.01} value={pct} onChange={(e) => setPct(Number(e.target.value))} />
+        <Label htmlFor={`tax-rate-${rule._id}`}>Rate %</Label>
+        <Input id={`tax-rate-${rule._id}`} type="number" inputMode="decimal" min={0} max={100} step={0.01} value={pct} onChange={(e) => setPct(Number(e.target.value))} aria-invalid={!(pct >= 0 && pct <= 100)} />
       </div>
       <label className="flex h-10 items-center gap-2 text-sm">
         <Switch checked={active} onCheckedChange={setActive} /> Active
       </label>
-      <Button disabled={!valid} loading={save.isPending} onClick={() => save.mutate()}>
+      <Button disabled={!valid || !dirty} loading={save.isPending} onClick={() => save.mutate()}>
         <Save /> Save
       </Button>
-      <p className="text-xs text-muted-foreground sm:col-span-4">
-        {scopeLabel(rule)} · prices are computed ex-tax and tax is added; storefront totals are shown tax-inclusive.
+      <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground sm:col-span-4">
+        {dirty && <UnsavedBadge />}
+        {!valid && <span className="text-destructive">Label is required and the rate must be 0-100%.</span>}
+        <span>{scopeLabel(rule)} · prices are computed ex-tax and tax is added; storefront totals are shown tax-inclusive.</span>
       </p>
     </div>
   );

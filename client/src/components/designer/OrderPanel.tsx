@@ -2,7 +2,7 @@
  * Live price for the current configuration (server quote) + material / finish / options /
  * quantity editing and Add to cart. Every number shown comes from POST /pricing/quote.
  */
-import { AlertTriangle, Database, ShoppingCart } from 'lucide-react';
+import { AlertTriangle, Database, Eye, ShieldCheck, ShoppingCart } from 'lucide-react';
 import type { PriceQuote, ProductAttribute, ProductDetail } from '@/types/api';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/misc';
@@ -66,6 +66,8 @@ export function OrderPanel({
   onAddToCart,
   adding,
   blockReason,
+  onPreview,
+  showCta = true,
 }: {
   detail: ProductDetail;
   config: DesignerConfig;
@@ -78,6 +80,10 @@ export function OrderPanel({
   onAddToCart: () => void;
   adding: boolean;
   blockReason?: string;
+  /** opens the server-rendered proof preview */
+  onPreview?: () => void;
+  /** false when the surrounding sheet already shows a sticky Add to cart bar */
+  showCta?: boolean;
 }) {
   const { product, attributes } = detail;
   const q = product.quantity;
@@ -90,6 +96,63 @@ export function OrderPanel({
 
   return (
     <div>
+      <Section title="Price">
+        {quoteError ? (
+          <p className="flex items-start gap-1.5 rounded-md bg-red-50 px-2.5 py-2 text-[11px] text-red-800">
+            <AlertTriangle className="mt-px h-3 w-3 shrink-0" />
+            {quoteError}
+          </p>
+        ) : !quote ? (
+          <div className="space-y-1.5">
+            <Skeleton className="h-4 w-full" />
+            <Skeleton className="h-4 w-2/3" />
+            <Skeleton className="h-7 w-1/2" />
+          </div>
+        ) : (
+          <div className={cn('space-y-1.5 transition-opacity', quoteLoading && 'opacity-60')}>
+            <div className="flex items-end justify-between pb-2">
+              <div>
+                <p className="eyebrow">Total incl. tax</p>
+                <p className="font-mono text-[10px] text-ink-400">{formatMoney(quote.unitPriceInclTax, quote.currency)} / pc</p>
+              </div>
+              <p className="font-display text-2xl font-bold tabular-nums text-ink">{formatMoney(quote.total, quote.currency)}</p>
+            </div>
+            {/* server lines already include the volume discount and tax rows */}
+            <dl className="space-y-1 border-t pt-2 text-xs">
+              {quote.lines.map((l, i) => (
+                <div key={`${l.label}-${i}`} className={cn('flex justify-between gap-2', l.amount < 0 ? 'text-forest' : 'text-ink-600')}>
+                  <dt className="min-w-0">{l.label}</dt>
+                  <dd className={cn('shrink-0 font-mono tabular-nums', l.amount >= 0 && 'text-ink')}>{l.amount < 0 ? `-${formatMoney(-l.amount, quote.currency)}` : formatMoney(l.amount, quote.currency)}</dd>
+                </div>
+              ))}
+            </dl>
+            {quote.discount.nextTier && (
+              <p className="rounded-md bg-forest-100 px-2.5 py-1.5 text-[11px] text-forest">
+                Add {quote.discount.nextTier.unitsAway} more for {quote.discount.nextTier.percent}% off.
+              </p>
+            )}
+          </div>
+        )}
+        {showCta && (
+          <Button className="w-full" size="lg" onClick={onAddToCart} loading={adding} disabled={!quote || !!quoteError || !!blockReason}>
+            <ShoppingCart /> Add to cart
+          </Button>
+        )}
+        {onPreview && (
+          <Button className="w-full" variant="outline" onClick={onPreview}>
+            <Eye /> Preview print proof
+          </Button>
+        )}
+        {blockReason && (
+          <p className="flex items-center justify-center gap-1 text-center text-[11px] text-red-700">
+            <AlertTriangle className="h-3 w-3" /> {blockReason}
+          </p>
+        )}
+        <p className="flex items-start gap-1.5 rounded-md bg-paper-50 px-2.5 py-2 text-[11px] leading-relaxed text-ink-600">
+          <ShieldCheck className="mt-px h-3.5 w-3.5 shrink-0 text-forest" />
+          Your design is saved first. After checkout you get a proof to approve - nothing is printed until you do. Prices are re-checked at checkout.
+        </p>
+      </Section>
       <Section title="Configuration">
         <div className="flex items-center justify-between font-mono text-[11px]">
           <span className="text-ink-400">Size</span>
@@ -156,58 +219,6 @@ export function OrderPanel({
         </div>
       </Section>
 
-      <Section title="Price">
-        {quoteError ? (
-          <p className="flex items-start gap-1.5 rounded-md bg-red-50 px-2.5 py-2 text-[11px] text-red-800">
-            <AlertTriangle className="mt-px h-3 w-3 shrink-0" />
-            {quoteError}
-          </p>
-        ) : !quote ? (
-          <div className="space-y-1.5">
-            <Skeleton className="h-4 w-full" />
-            <Skeleton className="h-4 w-2/3" />
-            <Skeleton className="h-7 w-1/2" />
-          </div>
-        ) : (
-          <div className={cn('space-y-1.5 transition-opacity', quoteLoading && 'opacity-60')}>
-            <dl className="space-y-1 text-xs">
-              {quote.lines.map((l) => (
-                <div key={l.label} className="flex justify-between gap-2">
-                  <dt className="text-ink-600">{l.label}</dt>
-                  <dd className="font-mono tabular-nums">{formatMoney(l.amount, quote.currency)}</dd>
-                </div>
-              ))}
-              {quote.discount.amount > 0 && (
-                <div className="flex justify-between gap-2 text-forest">
-                  <dt>Volume discount {quote.discount.percent}%</dt>
-                  <dd className="font-mono tabular-nums">-{formatMoney(quote.discount.amount, quote.currency)}</dd>
-                </div>
-              )}
-              <div className="flex justify-between gap-2 text-ink-600">
-                <dt>{quote.tax.label} ({Math.round(quote.tax.rate * 100)}%)</dt>
-                <dd className="font-mono tabular-nums">{formatMoney(quote.tax.amount, quote.currency)}</dd>
-              </div>
-            </dl>
-            <div className="flex items-end justify-between border-t pt-2">
-              <div>
-                <p className="eyebrow">Total incl. tax</p>
-                <p className="font-mono text-[10px] text-ink-400">{formatMoney(quote.unitPriceInclTax, quote.currency)} / pc</p>
-              </div>
-              <p className="font-display text-2xl font-bold tabular-nums text-ink">{formatMoney(quote.total, quote.currency)}</p>
-            </div>
-            {quote.discount.nextTier && (
-              <p className="rounded-md bg-forest-100 px-2.5 py-1.5 text-[11px] text-forest">
-                Add {quote.discount.nextTier.unitsAway} more for {quote.discount.nextTier.percent}% off.
-              </p>
-            )}
-          </div>
-        )}
-        <Button className="w-full" size="lg" onClick={onAddToCart} loading={adding} disabled={!quote || !!quoteError || !!blockReason}>
-          <ShoppingCart /> Add to cart
-        </Button>
-        {blockReason && <p className="text-center text-[11px] text-red-700">{blockReason}</p>}
-        <p className="text-center text-[10px] text-muted-foreground">Saves your design first. Prices are re-checked at checkout.</p>
-      </Section>
     </div>
   );
 }

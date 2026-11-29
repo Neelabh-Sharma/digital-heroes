@@ -5,10 +5,8 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Save } from 'lucide-react';
 import { toast } from 'sonner';
 import { ErrorState, PageHeader } from '@/components/common/PageHeader';
-import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/card';
 import { Field, Input, Textarea } from '@/components/ui/input';
 import { Switch } from '@/components/ui/misc';
@@ -17,6 +15,7 @@ import { qk } from '@/components/dashboard/lib';
 import { Panel } from '@/components/dashboard/ui';
 import { normaliseSettings } from '@/components/admin/adminTypes';
 import { AuditLogTable } from '@/components/admin/AuditLogTable';
+import { SaveBar, countErrors, focusFirstInvalid, useUnsavedChangesGuard } from '@/components/admin/adminUi';
 
 const schema = z.object({
   businessName: z.string().trim().min(2).max(160),
@@ -40,6 +39,7 @@ export default function AdminSettingsPage() {
   const form = useForm<FormValues>({ resolver: zodResolver(schema) });
   const { register, handleSubmit, formState, reset, watch, setValue } = form;
   const errors = formState.errors;
+  useUnsavedChangesGuard(formState.isDirty);
 
   useEffect(() => {
     const s = q.data;
@@ -58,8 +58,9 @@ export default function AdminSettingsPage() {
 
   const save = useMutation({
     mutationFn: (v: FormValues) => patch('/admin/settings', v),
-    onSuccess: () => {
-      toast.success('Settings saved');
+    onSuccess: (_r, v) => {
+      toast.success('Settings saved', { description: 'New invoices and proofs use these details.' });
+      reset(v);
       qc.invalidateQueries({ queryKey: [...qk.admin, 'settings'] });
     },
     onError: (e) => toast.error(errorMessage(e, 'Could not save settings')),
@@ -73,7 +74,7 @@ export default function AdminSettingsPage() {
         description={
           <>
             Business details used on invoices and proofs. Volume discounts and tax live under{' '}
-            <Link to="/admin/products" className="font-semibold text-copper-700 hover:underline">
+            <Link to="/admin/products?tab=pricing" className="font-semibold text-copper-700 hover:underline">
               Products & pricing → Pricing rules
             </Link>
             .
@@ -81,30 +82,44 @@ export default function AdminSettingsPage() {
         }
       />
       {q.isLoading ? (
-        <Skeleton className="h-96 rounded-xl" />
+        <div className="grid gap-6 xl:grid-cols-2" aria-busy="true">
+          <Skeleton className="h-[420px] rounded-xl" />
+          <Skeleton className="h-64 rounded-xl" />
+        </div>
       ) : q.isError ? (
         <ErrorState message={errorMessage(q.error)} onRetry={() => q.refetch()} />
       ) : (
-        <form onSubmit={handleSubmit((v) => save.mutate(v))} className="grid gap-6 xl:grid-cols-2">
+        <form
+          onSubmit={handleSubmit(
+            (v) => save.mutate(v),
+            (errs) => {
+              const n = countErrors(errs);
+              toast.error(`Fix ${n} field${n === 1 ? '' : 's'} before saving`);
+              focusFirstInvalid();
+            },
+          )}
+          className="grid gap-6 xl:grid-cols-2"
+          noValidate
+        >
           <Panel title="Business details">
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Business name" htmlFor="businessName" error={errors.businessName?.message} className="sm:col-span-2">
-                <Input id="businessName" {...register('businessName')} />
+                <Input id="businessName" aria-invalid={!!errors.businessName} {...register('businessName')} />
               </Field>
               <Field label="Support email" htmlFor="supportEmail" error={errors.supportEmail?.message}>
-                <Input id="supportEmail" type="email" {...register('supportEmail')} />
+                <Input id="supportEmail" aria-invalid={!!errors.supportEmail} type="email" autoComplete="email" inputMode="email" {...register('supportEmail')} />
               </Field>
               <Field label="GSTIN" htmlFor="gstin" error={errors.gstin?.message}>
-                <Input id="gstin" className="font-mono uppercase" {...register('gstin')} />
+                <Input id="gstin" aria-invalid={!!errors.gstin} autoComplete="off" maxLength={15} className="font-mono uppercase" {...register('gstin')} />
               </Field>
               <Field label="Registered address" htmlFor="businessAddress" error={errors.businessAddress?.message} className="sm:col-span-2">
-                <Textarea id="businessAddress" rows={3} {...register('businessAddress')} />
+                <Textarea id="businessAddress" aria-invalid={!!errors.businessAddress} autoComplete="street-address" rows={3} {...register('businessAddress')} />
               </Field>
               <Field label="Invoice number prefix" htmlFor="invoicePrefix" error={errors.invoicePrefix?.message}>
-                <Input id="invoicePrefix" className="font-mono uppercase" {...register('invoicePrefix')} />
+                <Input id="invoicePrefix" aria-invalid={!!errors.invoicePrefix} className="font-mono uppercase" {...register('invoicePrefix')} />
               </Field>
               <Field label="Order number prefix" htmlFor="orderPrefix" error={errors.orderPrefix?.message} hint="Applies to new orders only">
-                <Input id="orderPrefix" className="font-mono uppercase" {...register('orderPrefix')} />
+                <Input id="orderPrefix" aria-invalid={!!errors.orderPrefix} className="font-mono uppercase" {...register('orderPrefix')} />
               </Field>
             </div>
           </Panel>
@@ -112,7 +127,7 @@ export default function AdminSettingsPage() {
             <Panel title="Proofing">
               <div className="space-y-4">
                 <Field label="Proof watermark text" htmlFor="proofWatermark" error={errors.proofWatermark?.message} hint="Stamped across every customer-facing proof image and PDF.">
-                  <Input id="proofWatermark" {...register('proofWatermark')} />
+                  <Input id="proofWatermark" aria-invalid={!!errors.proofWatermark} {...register('proofWatermark')} />
                 </Field>
                 <label className="flex items-start justify-between gap-4 rounded-lg border p-3">
                   <span>
@@ -123,15 +138,16 @@ export default function AdminSettingsPage() {
                 </label>
               </div>
             </Panel>
-            <div className="flex justify-end gap-2">
-              <Button type="button" variant="outline" disabled={!formState.isDirty} onClick={() => reset()}>
-                Discard
-              </Button>
-              <Button type="submit" loading={save.isPending} disabled={!formState.isDirty}>
-                <Save /> Save settings
-              </Button>
-            </div>
+
           </div>
+          <SaveBar
+            className="xl:col-span-2"
+            dirty={formState.isDirty}
+            saving={save.isPending}
+            errorCount={formState.isSubmitted ? countErrors(errors) : 0}
+            onDiscard={() => reset()}
+            saveLabel="Save settings"
+          />
         </form>
       )}
 

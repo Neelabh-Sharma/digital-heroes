@@ -5,14 +5,14 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Archive, ArchiveRestore, ArrowLeft, Download, ExternalLink, Mail, Phone } from 'lucide-react';
+import { Archive, ArchiveRestore, ArrowLeft, Ban, Download, ExternalLink, Lock, LockOpen, Mail, Phone } from 'lucide-react';
 import { toast } from 'sonner';
 import { ErrorState, PageHeader } from '@/components/common/PageHeader';
 import { OrderStatusBadge, PaymentBadge, PipelineTracker } from '@/components/common/StatusBadge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/card';
 import { errorMessage, get, post } from '@/services/api';
-import { formatDate } from '@/lib/utils';
+import { cn, formatDate } from '@/lib/utils';
 import type { Order } from '@/types/api';
 import { ConfirmDialog, Panel, Spec } from '@/components/dashboard/ui';
 import { customerOf, openSignedUrl, qk } from '@/components/dashboard/lib';
@@ -56,6 +56,8 @@ export default function AdminOrderDetailPage() {
   const items = [...(order.items ?? [])].sort((a, b) => a.lineNumber - b.lineNumber);
   const canArchive = !order.archivedAt && (order.status === 'COMPLETED' || order.status === 'CANCELLED');
   const addr = order.customerDetails?.address;
+  const approved = items.filter((i) => i.proofState === 'approved').length;
+  const cancelNote = order.status === 'CANCELLED' ? [...(order.statusHistory ?? [])].reverse().find((h) => h.to === 'CANCELLED')?.note : undefined;
 
   return (
     <div className="space-y-6">
@@ -100,16 +102,56 @@ export default function AdminOrderDetailPage() {
         }
       />
 
-      {order.status !== 'CANCELLED' && (
+      {order.status === 'CANCELLED' ? (
+        <div role="status" className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+          <Ban className="mt-0.5 h-4 w-4 shrink-0" />
+          <div>
+            <p className="font-semibold">This order was cancelled</p>
+            <p className="text-xs text-red-700/90">{cancelNote ?? 'No further pipeline moves are possible. See status history for details.'}</p>
+          </div>
+        </div>
+      ) : (
         <Panel bodyClassName="py-5">
           <PipelineTracker status={order.status} />
         </Panel>
       )}
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
-        <div className="min-w-0 space-y-6">
-          <section className="space-y-4">
-            <h2 className="eyebrow">Items · {items.length}</h2>
+      {/* Mobile: the pipeline control comes before the items; xl: it heads the right column. */}
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px] xl:grid-rows-[auto_1fr]">
+        <div className="min-w-0 xl:col-start-2 xl:row-start-1">
+          <Panel
+            title="Pipeline control"
+            eyebrow="Status"
+            action={
+              items.length > 0 ? (
+                <span className={cn('inline-flex items-center gap-1 font-mono text-[11px]', approved === items.length ? 'text-forest' : 'text-muted-foreground')}>
+                  {approved === items.length ? <LockOpen className="h-3 w-3" /> : <Lock className="h-3 w-3" />}
+                  {approved}/{items.length} proofs approved
+                </span>
+              ) : undefined
+            }
+          >
+            <StatusUpdateControl key={order.status} order={order} />
+          </Panel>
+        </div>
+
+        <div className="min-w-0 space-y-6 xl:col-start-1 xl:row-span-2 xl:row-start-1">
+          <section className="space-y-4" aria-labelledby="items-heading">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 id="items-heading" className="eyebrow">
+                Items · {items.length}
+              </h2>
+              {items.length > 0 && (
+                <div className="flex min-w-[160px] items-center gap-2">
+                  <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted" aria-hidden>
+                    <div className="h-full rounded-full bg-forest transition-[width] duration-500" style={{ width: `${(approved / items.length) * 100}%` }} />
+                  </div>
+                  <span className="font-mono text-[11px] text-muted-foreground">
+                    {approved}/{items.length} approved
+                  </span>
+                </div>
+              )}
+            </div>
             {items.map((item) => (
               <OrderItemCard
                 key={item._id}
@@ -135,10 +177,7 @@ export default function AdminOrderDetailPage() {
           </Panel>
         </div>
 
-        <aside className="min-w-0 space-y-4">
-          <Panel title="Pipeline control" eyebrow="Status">
-            <StatusUpdateControl order={order} />
-          </Panel>
+        <aside className="min-w-0 space-y-4 xl:col-start-2 xl:row-start-2 xl:self-start">
           <Panel
             title="Customer"
             action={

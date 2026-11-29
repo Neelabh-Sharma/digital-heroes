@@ -53,6 +53,28 @@ const AdminProofs = lazy(() => import('@/pages/admin/ProofsPage'));
 const AdminReports = lazy(() => import('@/pages/admin/ReportsPage'));
 const AdminSettings = lazy(() => import('@/pages/admin/SettingsPage'));
 
+// Warm the public route chunks once the browser is idle so first navigations are instant.
+const publicChunks = [
+  () => import('@/pages/public/CataloguePage'),
+  () => import('@/pages/public/DivisionPage'),
+  () => import('@/pages/public/ProductDetailPage'),
+  () => import('@/pages/public/GalleryPage'),
+  () => import('@/pages/public/CartPage'),
+  () => import('@/pages/public/CheckoutPage'),
+  () => import('@/pages/public/CheckoutResultPage'),
+  () => import('@/pages/auth/LoginPage'),
+  () => import('@/pages/auth/RegisterPage'),
+];
+function PrefetchRoutes() {
+  useEffect(() => {
+    const run = () => publicChunks.forEach((load) => void load().catch(() => undefined));
+    const w = window as Window & { requestIdleCallback?: (cb: () => void) => number };
+    if (w.requestIdleCallback) w.requestIdleCallback(run);
+    else setTimeout(run, 1500);
+  }, []);
+  return null;
+}
+
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false, staleTime: 20_000 } },
 });
@@ -69,8 +91,9 @@ export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
-        <BrowserRouter>
+        <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
           <SessionBootstrap />
+          <PrefetchRoutes />
           <ScrollToTop />
           <Suspense fallback={<PageLoader />}>
             <Routes>

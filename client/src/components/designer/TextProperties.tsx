@@ -89,7 +89,7 @@ export function TextProperties({ el, ctx, tokens, fontsTick }: { el: DesignEleme
               { value: 700 as const, label: 'Bold', disabled: !fontSupportsWeight(el.fontFamily, 700) },
             ]}
           />
-          <NumberField value={el.fontSize} onChange={(v) => set({ fontSize: v })} unit="pt" step={0.5} min={lo} max={hi} label="Size" />
+          <NumberField value={el.fontSize} onChange={(v) => set({ fontSize: v })} unit="pt" step={0.5} min={lo} max={hi} label="Size" ariaLabel="Type size (pt)" />
         </div>
         <p className="font-mono text-[10px] text-ink-400">
           Allowed {lo}-{hi} pt{el.fit === 'shrink' && Math.abs(fit.sizePt - (el.fontSize ?? 0)) > 0.01 ? ` · drawn at ${fit.sizePt} pt` : ''}
@@ -119,8 +119,8 @@ export function TextProperties({ el, ctx, tokens, fontsTick }: { el: DesignEleme
           />
         </div>
         <div className="flex gap-1.5">
-          <NumberField value={el.letterSpacing ?? 0} onChange={(v) => set({ letterSpacing: v })} unit="pt" step={0.1} min={-20} max={100} label="Track" />
-          <NumberField value={el.lineHeight ?? 1.2} onChange={(v) => set({ lineHeight: v })} unit="×" step={0.05} min={0.6} max={4} precision={2} label="Lead" />
+          <NumberField value={el.letterSpacing ?? 0} onChange={(v) => set({ letterSpacing: v })} unit="pt" step={0.1} min={-20} max={100} label="Track" ariaLabel="Letter spacing (pt)" />
+          <NumberField value={el.lineHeight ?? 1.2} onChange={(v) => set({ lineHeight: v })} unit="×" step={0.05} min={0.6} max={4} precision={2} label="Lead" ariaLabel="Line height (multiple of type size)" />
         </div>
         <Row label="Uppercase">
           <Switch checked={el.textTransform === 'uppercase'} onCheckedChange={(c) => set({ textTransform: c ? 'uppercase' : 'none' })} aria-label="Uppercase" />

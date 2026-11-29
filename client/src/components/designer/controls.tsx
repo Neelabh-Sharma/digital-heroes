@@ -2,7 +2,8 @@
  * Compact, precise inspector controls (mono numerics with units, colour + brand swatches,
  * segmented buttons) used by the designer panels.
  */
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useDesigner } from '@/hooks/useDesignerStore';
 import { cn } from '@/lib/utils';
 import { BRAND_SWATCHES } from '@/utils/designElements';
 
@@ -40,6 +41,7 @@ export function NumberField({
   max,
   precision = 1,
   label,
+  ariaLabel,
   disabled,
   className,
 }: {
@@ -51,6 +53,8 @@ export function NumberField({
   max?: number;
   precision?: number;
   label?: string;
+  /** full accessible name when the visible label is abbreviated (e.g. "Rot" -> "Rotation (degrees)") */
+  ariaLabel?: string;
   disabled?: boolean;
   className?: string;
 }) {
@@ -98,7 +102,8 @@ export function NumberField({
           }
         }}
         className="h-full w-full min-w-0 bg-transparent px-2 font-mono text-xs tabular-nums outline-none"
-        aria-label={label}
+        aria-label={ariaLabel ?? (label ? `${label}${unit ? ` (${unit})` : ''}` : undefined)}
+        title={ariaLabel}
       />
       {unit && <span className="pointer-events-none pr-2 font-mono text-[10px] text-ink-400">{unit}</span>}
     </label>
@@ -107,7 +112,39 @@ export function NumberField({
 
 const HEX_RE = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
 
+/** Colours already used in the document (fills, strokes, background) that are not brand swatches. */
+function useDocumentColours(max = 8) {
+  const elements = useDesigner((s) => s.elements);
+  const background = useDesigner((s) => s.background);
+  return useMemo(() => {
+    const brand = new Set(BRAND_SWATCHES.map((b) => b.value.toUpperCase()));
+    const out: string[] = [];
+    for (const c of [background, ...elements.flatMap((e) => [e.fill, e.stroke])]) {
+      const v = c?.toUpperCase();
+      if (!v || !HEX_RE.test(v) || brand.has(v) || out.includes(v)) continue;
+      out.push(v);
+      if (out.length >= max) break;
+    }
+    return out;
+  }, [elements, background, max]);
+}
+
+function Swatch({ colour, name, active, onPick }: { colour: string; name: string; active: boolean; onPick: () => void }) {
+  return (
+    <button
+      type="button"
+      title={name}
+      aria-label={name}
+      aria-pressed={active}
+      onClick={onPick}
+      className={cn('h-6 w-6 rounded-full border border-ink/15 transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', active && 'ring-2 ring-copper ring-offset-1')}
+      style={{ background: colour }}
+    />
+  );
+}
+
 export function ColorField({ value, onChange, allowNone, label }: { value: string | undefined; onChange: (v: string) => void; allowNone?: boolean; label?: string }) {
+  const docColours = useDocumentColours();
   const [draft, setDraft] = useState(value ?? '');
   useEffect(() => setDraft(value ?? ''), [value]);
   const none = !value || value === 'transparent';
@@ -133,19 +170,19 @@ export function ColorField({ value, onChange, allowNone, label }: { value: strin
           </button>
         )}
       </div>
-      <div className="flex flex-wrap gap-1">
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Brand colours">
         {BRAND_SWATCHES.map((s) => (
-          <button
-            key={s.value}
-            type="button"
-            title={s.name}
-            aria-label={s.name}
-            onClick={() => onChange(s.value)}
-            className={cn('h-5 w-5 rounded-full border border-ink/15 transition-transform hover:scale-110', value?.toUpperCase() === s.value && 'ring-2 ring-copper ring-offset-1')}
-            style={{ background: s.value }}
-          />
+          <Swatch key={s.value} colour={s.value} name={s.name} active={value?.toUpperCase() === s.value.toUpperCase()} onPick={() => onChange(s.value)} />
         ))}
       </div>
+      {docColours.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Colours in this design">
+          <span className="mr-0.5 font-mono text-[9px] uppercase tracking-wider text-ink-400">In design</span>
+          {docColours.map((c) => (
+            <Swatch key={c} colour={c} name={c} active={value?.toUpperCase() === c} onPick={() => onChange(c)} />
+          ))}
+        </div>
+      )}
     </div>
   );
 }

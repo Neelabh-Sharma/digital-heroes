@@ -4,8 +4,9 @@ import { useDesigner } from '@/hooks/useDesignerStore';
 import type { DesignIssue } from '@/utils/designValidation';
 import { cn } from '@/lib/utils';
 
-export function IssueList({ issues, compact, onFix }: { issues: DesignIssue[]; compact?: boolean; onFix?: () => void }) {
-  const select = useDesigner((s) => s.select);
+export function IssueList({ issues, compact, onFix, onPick }: { issues: DesignIssue[]; compact?: boolean; onFix?: () => void; onPick?: (elementId: string) => void }) {
+  const storeSelect = useDesigner((s) => s.select);
+  const select = onPick ?? storeSelect;
   if (!issues.length)
     return (
       <p className="flex items-center gap-1.5 text-xs text-forest">
@@ -25,8 +26,9 @@ export function IssueList({ issues, compact, onFix }: { issues: DesignIssue[]; c
               className={cn(
                 'flex w-full items-start gap-1.5 rounded-md px-2 py-1.5 text-left text-[11px] leading-snug',
                 i.severity === 'error' ? 'bg-red-50 text-red-800' : 'bg-amber-50 text-amber-800',
-                i.elementId && !compact && 'hover:ring-1 hover:ring-current/30',
+                i.elementId && !compact && 'hover:ring-1 hover:ring-current/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
               )}
+              title={i.elementId && !compact ? 'Select this element' : undefined}
             >
               {i.severity === 'error' ? <XCircle className="mt-px h-3 w-3 shrink-0" /> : <AlertTriangle className="mt-px h-3 w-3 shrink-0" />}
               <span className="flex-1">

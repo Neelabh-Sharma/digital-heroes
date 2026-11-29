@@ -1,9 +1,10 @@
 import { Link } from 'react-router-dom';
 import { motion, useReducedMotion } from 'framer-motion';
+import { pageHidden } from '@/lib/utils';
 import { ArrowRight, Factory, FileCheck2, PenTool, SlidersHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/card';
-import { useGallery } from '@/hooks/useCatalog';
+import { useGallery, useProducts } from '@/hooks/useCatalog';
 import { DivisionTile } from '@/components/product/DivisionTile';
 import { ProductImage } from '@/components/product/ProductCard';
 import { CropFrame, RegistrationMark, Reveal, Ruler, SectionHeading, SpecLabel } from '@/components/site/Decor';
@@ -31,6 +32,13 @@ export default function HomePage() {
   const reduce = useReducedMotion();
   const divisions = useNavDivisions();
   const gallery = useGallery();
+  const { data: products } = useProducts();
+  // shared hero entrance: short, ease-out, small rise (UX brief: 150-250 ms, 4-8 px)
+  const enter = (delay: number, y = 8) => ({
+    initial: reduce || pageHidden() ? false : { opacity: 0, y },
+    animate: { opacity: 1, y: 0 },
+    transition: { duration: 0.28, delay, ease: 'easeOut' as const },
+  });
 
   return (
     <div>
@@ -40,13 +48,11 @@ export default function HomePage() {
         <RegistrationMark className="absolute bottom-10 right-6 hidden text-ink/20 md:block" size={22} />
         <div className="container grid items-center gap-12 py-12 sm:py-16 lg:grid-cols-[1.15fr_1fr] lg:py-24">
           <div className="min-w-0">
-            <motion.div initial={reduce ? false : { opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }}>
+            <motion.div {...enter(0)}>
               <SpecLabel k="Digital Heroes" v="Print studio · Est. for makers, clubs & events" />
             </motion.div>
             <motion.h1
-              initial={reduce ? false : { opacity: 0, y: 18 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.6, delay: 0.05, ease: [0.22, 1, 0.36, 1] }}
+              {...enter(0.04)}
               className="mt-5 font-display text-[2.6rem] font-bold leading-[0.98] tracking-tight text-ink sm:text-6xl lg:text-[4.4rem]"
             >
               Print that’s
@@ -61,10 +67,10 @@ export default function HomePage() {
               <br />
               it’s produced.
             </motion.h1>
-            <motion.p initial={reduce ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.2, duration: 0.6 }} className="mt-7 max-w-xl text-lg leading-relaxed text-ink-600">
+            <motion.p {...enter(0.1, 4)} className="mt-7 max-w-xl text-lg leading-relaxed text-ink-600">
               Stickers, race bibs, MTB boards, stamps, trophies and laser-cut work - configured to the millimetre, priced live, designed online and approved by you before a single sheet runs.
             </motion.p>
-            <motion.div initial={reduce ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }} className="mt-8 flex flex-wrap gap-3">
+            <motion.div {...enter(0.16, 4)} className="mt-8 flex flex-wrap gap-3">
               <Button asChild size="lg">
                 <Link to="/products">
                   Start a job <ArrowRight />
@@ -76,8 +82,8 @@ export default function HomePage() {
             </motion.div>
             <dl className="mt-10 grid max-w-lg grid-cols-3 gap-4 border-t border-ink/10 pt-6">
               {[
-                ['6', 'divisions'],
-                ['12', 'configurable products'],
+                [String(divisions.length || 6), 'divisions'],
+                [products ? String(products.length) : '12', 'configurable products'],
                 ['0', 'jobs printed unapproved'],
               ].map(([n, l]) => (
                 <div key={l}>
@@ -88,7 +94,7 @@ export default function HomePage() {
               ))}
             </dl>
           </div>
-          <motion.div initial={reduce ? false : { opacity: 0, y: 24, rotate: 1.5 }} animate={{ opacity: 1, y: 0, rotate: 0 }} transition={{ duration: 0.7, delay: 0.15, ease: [0.22, 1, 0.36, 1] }} className="min-w-0">
+          <motion.div {...enter(0.12)} className="min-w-0">
             <CropFrame className="mx-auto max-w-md p-1">
               <HeroPriceDemo />
             </CropFrame>
@@ -164,7 +170,7 @@ export default function HomePage() {
         </div>
         <div className="grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-4">
           {gallery.isLoading
-            ? Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="aspect-square rounded-xl" />)
+            ? Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className={i === 0 ? 'col-span-2 row-span-2 aspect-square rounded-xl' : 'aspect-square rounded-xl'} />)
             : (gallery.data ?? []).slice(0, 4).map((g, i) => (
                 <Reveal key={g.id} delay={i * 0.06} className={i === 0 ? 'col-span-2 row-span-2' : ''}>
                   <Link to="/gallery" className="group relative block h-full overflow-hidden rounded-xl border border-ink/10 shadow-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
