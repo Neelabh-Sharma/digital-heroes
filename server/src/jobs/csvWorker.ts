@@ -6,7 +6,10 @@
 import { CSVJob } from '../models/CSVJob';
 import { logger } from '../utils/logger';
 import { enqueue, registerJob } from './index';
-import { CSV_JOB_NAME, processCsvJob } from '../services/csv.service';
+// csv.service imports this module (and vice versa): resolve it lazily inside the handler and own the
+// job name here, so a half-initialised module in the import cycle can never register a bad job.
+export const CSV_JOB_NAME = 'csv.process';
+const csvService = () => import('../services/csv.service');
 
 let registered = false;
 
@@ -26,7 +29,7 @@ export function registerCsvWorker(force = false) {
     CSV_JOB_NAME,
     async (payload: { jobId: string }) => {
       try {
-        await processCsvJob(payload.jobId);
+        await (await csvService()).processCsvJob(payload.jobId);
       } catch (err) {
         logger.warn({ err, jobId: payload.jobId }, 'CSV job failed');
       }
@@ -36,16 +39,5 @@ export function registerCsvWorker(force = false) {
   registered = true;
 }
 
-// Self-register on import. During a circular import the job registry may not be initialised yet,
-// in which case registration is retried on the next tick (and again lazily by csv.service).
-try {
-  registerCsvWorker();
-} catch {
-  setImmediate(() => {
-    try {
-      registerCsvWorker();
-    } catch (err) {
-      logger.error({ err }, 'CSV worker registration failed');
-    }
-  });
-}
+// Self-register on import (the runner's state is lazily created, so load order does not matter).
+registerCsvWorker();

@@ -24,7 +24,8 @@ import { BUCKETS, signedUrl, storage } from './storage.service';
 import { loadAssets, PdfComposer, renderPdf, renderProofPreview, type DesignSnapshot } from './render';
 import { csvCell, parseCsv, suggestMapping, validateRows, variablesFor } from './render/vdp';
 
-export const CSV_JOB_NAME = 'csv.process';
+export { CSV_JOB_NAME } from '../jobs/csvWorker';
+import { CSV_JOB_NAME } from '../jobs/csvWorker';
 const MAX_PREVIEWS = 3;
 
 type JobDoc = InstanceType<typeof CSVJob>;
@@ -311,13 +312,7 @@ export async function requestProcessing(actor: AuthUser, id: string) {
   await job.save();
   await audit({ actor, action: 'csv.process_requested', entityType: 'CSVJob', entityId: job._id, summary: `VDP generation queued (${job.stats.valid} rows)` });
   ensureCsvWorker();
-  try {
-    enqueue(CSV_JOB_NAME, { jobId: String(job._id) });
-  } catch {
-    // Registration can be lost to an import cycle under some loaders; register again and retry once.
-    ensureCsvWorker(true);
-    enqueue(CSV_JOB_NAME, { jobId: String(job._id) });
-  }
+  enqueue(CSV_JOB_NAME, { jobId: String(job._id) });
   return toCsvJobDto(job);
 }
 

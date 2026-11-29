@@ -4,6 +4,10 @@ import { createApp } from './app';
 import { logger } from './utils/logger';
 import { storage } from './services/storage.service';
 import { startJobWorkers, stopJobWorkers } from './jobs';
+// Register every background worker before recovery runs.
+import './jobs/csvWorker';
+import './services/pipeline.service';
+import './services/proof.service';
 
 async function main() {
   assertProductionConfig();
