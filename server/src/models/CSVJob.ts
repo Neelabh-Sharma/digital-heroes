@@ -42,6 +42,10 @@ const csvJobSchema = new Schema(
       report: { bucket: String, key: String },
     },
     error: String,
+    /** Approved ProofVersion whose snapshot the outputs were rendered from (production provenance). */
+    proofVersion: { type: Schema.Types.ObjectId, ref: 'ProofVersion' },
+    /** Job this one was cloned from (reorders). */
+    clonedFrom: { type: Schema.Types.ObjectId, ref: 'CSVJob' },
     queuedAt: Date,
     startedAt: Date,
     finishedAt: Date,
