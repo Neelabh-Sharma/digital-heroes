@@ -129,7 +129,7 @@ export default function AdminProductionPage() {
                         <p className="mt-1 truncate text-sm">{card.customerName ?? '-'}</p>
                         <p className="font-mono text-[10px] text-muted-foreground">
                           {formatDate(card.createdAt)}
-                          {card.total != null ? ` Â· ${formatMoney(card.total, card.currency)}` : ''}
+                          {card.total != null ? ` · ${formatMoney(card.total, card.currency)}` : ''}
                         </p>
                         {card.items.length > 0 && (
                           <ul className="mt-2 space-y-1 border-t pt-2">
