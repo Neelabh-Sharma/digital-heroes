@@ -24,6 +24,7 @@ const IMMUTABLE_PATHS = [
   'files',
   'checksum',
   'createdBy',
+  'createdByRole',
   'notes',
 ];
 
@@ -44,6 +45,8 @@ const proofVersionSchema = new Schema(
     /** sha256 of the snapshot + artwork checksums: proves what was approved. */
     checksum: { type: String, required: true },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    /** Who issued it: admin, customer (artwork revision) or system (auto-issue after payment). */
+    createdByRole: { type: String, enum: ['admin', 'customer', 'system'], default: 'admin' },
     notes: { type: String, maxlength: 2000 },
     status: { type: String, enum: PROOF_VERSION_STATUSES, default: 'pending', index: true },
     decidedAt: Date,
